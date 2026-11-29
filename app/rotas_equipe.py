@@ -126,7 +126,7 @@ def chamado_novo():
                 solicitante_id=solicitante_id or g.usuario["id"],
                 titulo=form.get("titulo"), descricao=form.get("descricao"), categoria=form.get("categoria"),
                 prioridade=form.get("prioridade", "media"), origem="interno",
-                responsavel_id=_int(form.get("responsavel_id")))
+                responsavel_id=_int(form.get("responsavel_id")), emails_copia=form.get("emails_copia"))
             if anexo:
                 anx.salvar(novo["id"], None, anexo, g.usuario["id"])
             notificar(novo["id"], "aberto")
@@ -233,14 +233,20 @@ def chamado_atualizar(numero):
         sc = situacao_contrato(contrato)
         if not sc["ok"]:
             erro = sc["motivo"] + " Escolha um contrato ativo com saldo de horas."
+    try:
+        copia = ch.copia_texto(ch.normalizar_copia(f.get("emails_copia"))) if "emails_copia" in f \
+            else c.get("emails_copia")
+    except ValueError as e:
+        flash(str(e), "erro")
+        return redirect(url_for("equipe.chamado", numero=numero))
     if erro and not eh_admin():
         flash(erro, "erro")
         return redirect(url_for("equipe.chamado", numero=numero))
     if erro:
         flash("Atenção (salvo como administrador): " + erro, "erro")
     db().run("""UPDATE chamados SET status = %s, prioridade = %s, responsavel_id = %s, contrato_id = %s,
-                       categoria = %s WHERE id = %s""",
-             [status, prioridade, resp, contrato, (f.get("categoria") or "").strip() or None, c["id"]])
+                       categoria = %s, emails_copia = %s WHERE id = %s""",
+             [status, prioridade, resp, contrato, (f.get("categoria") or "").strip() or None, copia, c["id"]])
     if status == "resolvido" and c["status"] != "resolvido":
         notificar(c["id"], "resolvido")
     if prioridade == "critica" and c["prioridade"] != "critica" and status not in ("resolvido", "fechado"):

@@ -8,7 +8,7 @@ from flask import Flask, abort, g, request, session
 
 from . import db as dbmod
 
-VERSAO = "1.8.0"
+VERSAO = "1.8.1"
 from . import util
 
 

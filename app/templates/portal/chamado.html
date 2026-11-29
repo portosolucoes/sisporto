@@ -27,11 +27,19 @@
     <div class="card"><h3>Detalhes</h3><dl class="ficha">
       <dt>Aberto em</dt><dd>{{ c.criado_em|data_hora }}</dd>
       <dt>Responsável</dt><dd>{{ c.responsavel_nome or 'Em triagem' }}</dd>
+      <dt>Em cópia</dt><dd>{{ c.emails_copia or '—' }}</dd>
       <dt>Previsão</dt><dd>{{ c.prazo_solucao|data_hora }}</dd>
       {% if c.resolvido_em %}<dt>Resolvido em</dt><dd>{{ c.resolvido_em|data_hora }}</dd>{% endif %}
       <dt>Horas</dt><dd>{{ horas|sum(attribute='minutos')|horas }}</dd>
       {% if c.avaliacao %}<dt>Sua avaliação</dt><dd>{{ c.avaliacao }}/5</dd>{% endif %}
     </dl></div>
+    {% if c.status != 'fechado' %}
+    <form class="card" method="post" action="{{ url_for('portal.chamado_copia', numero=c.numero) }}">{{ m.csrf_input() }}
+      <h3>E-mails em cópia</h3>
+      <div class="campo"><input type="text" name="emails_copia" value="{{ c.emails_copia or '' }}" maxlength="1000" placeholder="nome@empresa.com.br; outro@empresa.com.br" autocomplete="off">
+      <div class="muted small">Recebem as atualizações do chamado por e-mail. Separe por ponto e vírgula (até 10).</div></div>
+      <button class="btn sec">Salvar cópia</button></form>
+    {% endif %}
     {% if horas %}<div class="card"><h3>Horas deste chamado</h3><table><tbody>{% for h in horas %}<tr><td class="small">{{ h.data|data }}</td><td class="small">{{ h.descricao }}</td><td class="num">{{ h.minutos|horas }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
   </div>
 </div>

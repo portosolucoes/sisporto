@@ -13,6 +13,7 @@
     <option value="alta" {{ 'selected' if form.prioridade == 'alta' }}>Alta – pessoa ou setor parado</option>
     <option value="critica" {{ 'selected' if form.prioridade == 'critica' }}>Crítica – empresa sem operar</option>
   </select></div>
+  <div class="campo"><label>E-mails em cópia <span class="muted small">(opcional)</span></label><input type="text" name="emails_copia" value="{{ form.emails_copia }}" maxlength="1000" placeholder="nome@empresa.com.br; outro@empresa.com.br" autocomplete="off"><div class="muted small">Essas pessoas recebem por e-mail as atualizações do chamado. Separe por ponto e vírgula (até 10).</div></div>
   {{ m.campo_anexo() }}
   <button class="btn">Enviar chamado</button>
 </form>

@@ -70,8 +70,14 @@ def notificar(chamado_id: int, evento: str, texto: str | None = None, autor_id: 
     c = db().one("SELECT * FROM vw_chamados_sla WHERE id = %s", [chamado_id])
     if not c:
         return
+    from .chamados import lista_copia
     para = _destinatario(c)
-    if not para or (autor_id and autor_id == c.get("solicitante_id")):
+    if para and autor_id and autor_id == c.get("solicitante_id"):
+        para = None  # quem escreveu não recebe a própria mensagem; a cópia continua recebendo
+    copia = [e for e in lista_copia(c) if e != (para or "").lower()]
+    if not para and copia:
+        para, copia = copia[0], copia[1:]
+    if not para:
         return
     assunto = f"[#{c['numero']}] {c['titulo']}"
     link = _link(c["numero"])
@@ -88,8 +94,9 @@ def notificar(chamado_id: int, evento: str, texto: str | None = None, autor_id: 
                  f"Se o problema continuar, responda este e-mail que reabrimos.{acesso}")
     else:
         return
-    db().run("""INSERT INTO emails_saida (chamado_id, para, assunto, corpo, evento)
-                VALUES (%s,%s,%s,%s,%s)""", [chamado_id, para, assunto, corpo + rodape, evento])
+    db().run("""INSERT INTO emails_saida (chamado_id, para, cc, assunto, corpo, evento)
+                VALUES (%s,%s,%s,%s,%s,%s)""", [chamado_id, para, ", ".join(copia) or None, assunto,
+                                                 corpo + rodape, evento])
 
 
 # =============================================================================
@@ -131,7 +138,8 @@ def entrada():
         cliente_dom = db().val("SELECT dominio_email FROM clientes WHERE id = %s", [alvo["cliente_id"]])
         do_cliente = next((c for c in usuarios_cli if c["cliente_id"] == alvo["cliente_id"]), None)
         autor = do_cliente or recurso
-        permitido = autor is not None or (cliente_dom and dominio == cliente_dom)
+        em_copia = de in ch.lista_copia(db().one("SELECT emails_copia FROM chamados WHERE id = %s", [alvo["id"]]))
+        permitido = autor is not None or em_copia or (cliente_dom and dominio == cliente_dom)
         if not permitido:
             return _recusar(msg_id, de, assunto, "remetente não pertence ao cliente do chamado")
         corpo = limpar_resposta(texto) or "(mensagem sem texto)"
@@ -173,7 +181,7 @@ def _recusar(msg_id, de, assunto, motivo):
 @bp.post("/saida")
 def saida():
     _autorizar()
-    pend = db().all("""SELECT id, para, assunto, corpo FROM emails_saida
+    pend = db().all("""SELECT id, para, cc, assunto, corpo FROM emails_saida
                         WHERE enviado_em IS NULL ORDER BY id LIMIT 20""")
     return jsonify(emails=pend)
 

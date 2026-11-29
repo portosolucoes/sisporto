@@ -81,7 +81,8 @@ def chamado_novo():
             novo = ch.criar(cliente_id=_cid(), solicitante_id=g.usuario["id"], origem="portal",
                             titulo=request.form.get("titulo"), descricao=request.form.get("descricao"),
                             prioridade=request.form.get("prioridade", "media"),
-                            categoria=request.form.get("categoria"))
+                            categoria=request.form.get("categoria"),
+                            emails_copia=request.form.get("emails_copia"))
             if anexo:
                 anx.salvar(novo["id"], None, anexo, g.usuario["id"])
             notificar(novo["id"], "aberto")
@@ -121,6 +122,21 @@ def chamado_responder(numero):
         except ValueError as e:
             flash(str(e), "erro")
     return redirect(url_for("portal.chamado", numero=numero) + "#conversa")
+
+
+@bp.post("/chamados/<int:numero>/copia")
+@cliente
+def chamado_copia(numero):
+    c = ch.buscar(numero, cliente_id=_cid())
+    if c["status"] == "fechado":
+        flash("Este chamado está fechado.", "erro")
+    else:
+        try:
+            ch.salvar_copia(c["id"], request.form.get("emails_copia"))
+            flash("E-mails em cópia atualizados.", "ok")
+        except ValueError as e:
+            flash(str(e), "erro")
+    return redirect(url_for("portal.chamado", numero=numero))
 
 
 @bp.post("/chamados/<int:numero>/avaliar")

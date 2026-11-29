@@ -91,6 +91,7 @@
         {% if saldo.restante is not none %}<dt>Saldo</dt><dd class="{{ 'erro-txt' if saldo.restante <= 0 }}">{{ saldo.restante|horas }} <span class="muted small">({{ saldo.descricao }})</span></dd>{% endif %}
         <dt>Cliente</dt><dd><a href="{{ url_for('equipe.cliente', cliente_id=c.cliente_id) }}">{{ c.cliente_nome }}</a></dd>
         <dt>Solicitante</dt><dd>{{ solicitante.nome if solicitante else c.solicitante_email }}</dd>
+        <dt>Em cópia</dt><dd>{{ c.emails_copia or '—' }}</dd>
         <dt>Origem</dt><dd>{{ c.origem|rotulo('origem') }}</dd>
         <dt>Aberto em</dt><dd>{{ c.criado_em|data_hora }}</dd>
         <dt>1ª resposta</dt><dd>{{ c.primeira_resposta_em|data_hora }} <span class="muted small">(prazo {{ c.prazo_1a_resposta|data_hora }})</span></dd>
@@ -109,6 +110,7 @@
       <div class="campo"><label>Status *</label><select name="status">{% for s in status_lista %}<option value="{{ s }}" {{ 'selected' if c.status == s }}>{{ s|rotulo('status') }}</option>{% endfor %}</select></div>
       <div class="campo"><label>Prioridade *</label><select name="prioridade">{% for p in prioridades %}<option value="{{ p }}" {{ 'selected' if c.prioridade == p }}>{{ p|rotulo('prioridade') }}</option>{% endfor %}</select><div class="ajuda">Mudar a prioridade recalcula o prazo.</div></div>
       <div class="campo"><label>Categoria</label><input type="text" name="categoria" value="{{ c.categoria or '' }}"></div>
+      <div class="campo"><label>E-mails em cópia</label><input type="text" name="emails_copia" value="{{ c.emails_copia or '' }}" maxlength="1000" placeholder="separe por ponto e vírgula"></div>
       <button class="btn" style="width:100%">Salvar</button>
     </form>
     {% endif %}

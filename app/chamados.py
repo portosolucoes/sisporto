@@ -8,6 +8,38 @@ from .db import db
 PRIORIDADES = ["critica", "alta", "media", "baixa"]
 STATUS = ["novo", "em_atendimento", "aguardando_cliente", "resolvido", "fechado"]
 ABERTOS = ("novo", "em_atendimento", "aguardando_cliente")
+MAX_COPIA = 10
+_RE_EMAIL = __import__("re").compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
+
+
+def normalizar_copia(texto) -> list[str]:
+    """Lista de e-mails em cópia a partir do texto digitado (ponto e vírgula, vírgula, espaço ou linha).
+    Lança ValueError com os inválidos. Remove repetidos e mantém a ordem."""
+    import re
+    itens = [i.strip().lower() for i in re.split(r"[,;\s]+", texto or "") if i.strip()]
+    invalidos = [i for i in itens if not _RE_EMAIL.match(i)]
+    if invalidos:
+        raise ValueError("E-mail em cópia inválido: " + ", ".join(invalidos[:3]) + ".")
+    lista = list(dict.fromkeys(itens))
+    if len(lista) > MAX_COPIA:
+        raise ValueError(f"Informe no máximo {MAX_COPIA} e-mails em cópia.")
+    return lista
+
+
+def copia_texto(lista) -> str | None:
+    return "; ".join(lista) or None
+
+
+def lista_copia(c) -> list[str]:
+    """E-mails em cópia de um chamado (registro do banco)."""
+    import re
+    return [e.strip() for e in re.split(r"[;,]", c.get("emails_copia") or "") if e.strip()]
+
+
+def salvar_copia(chamado_id, texto) -> list[str]:
+    lista = normalizar_copia(texto)
+    db().run("UPDATE chamados SET emails_copia = %s WHERE id = %s", [copia_texto(lista), chamado_id])
+    return lista
 
 
 def buscar(numero: int, cliente_id: int | None = None):
@@ -49,7 +81,8 @@ def buscar_equipe(numero: int):
 
 
 def criar(*, cliente_id, titulo, descricao, prioridade, origem, solicitante_id=None,
-          solicitante_email=None, contrato_id=None, categoria=None, responsavel_id=None):
+          solicitante_email=None, contrato_id=None, categoria=None, responsavel_id=None, emails_copia=None):
+    copia = copia_texto(normalizar_copia(emails_copia))
     titulo, descricao = (titulo or "").strip(), (descricao or "").strip()
     if not titulo or not descricao:
         raise ValueError("Informe título e descrição.")
@@ -66,10 +99,10 @@ def criar(*, cliente_id, titulo, descricao, prioridade, origem, solicitante_id=N
         contrato_id = validos[0] if len(validos) == 1 else None
     novo = db().one(
         """INSERT INTO chamados (cliente_id, contrato_id, solicitante_id, solicitante_email, responsavel_id,
-                                titulo, descricao, categoria, prioridade, origem)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero""",
+                                titulo, descricao, categoria, prioridade, origem, emails_copia)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, numero""",
         [cliente_id, contrato_id or None, solicitante_id, solicitante_email, responsavel_id or None,
-         titulo, descricao, (categoria or "").strip() or None, prioridade, origem])
+         titulo, descricao, (categoria or "").strip() or None, prioridade, origem, copia])
     if prioridade == "critica":
         from .integracoes import alerta_critico
         alerta_critico(novo["id"])

@@ -3,6 +3,15 @@
 Toda versão informa o **orçamento**: custo mensal estimado, teto (R$ 400) e corte automático (R$ 500),
 conforme `infra/gcp/orcamento.conf`. Avisos de custo e travas vão sempre para contato@portosolucoes.com.br.
 
+## 1.8.1 — 29/11/2026 (e-mails em cópia no chamado)
+- **Orçamento:** custo estimado R$ 90/mês · teto R$ 400 · corte automático R$ 500 · impacto desta versão: nenhum.
+- Novo campo **E-mails em cópia** no chamado (até 10, separados por ponto e vírgula; vírgula também é aceita). Cada e-mail é conferido antes de salvar.
+- Portal: o cliente informa as cópias ao abrir o chamado e pode alterá-las depois na tela do chamado (enquanto não estiver fechado).
+- Equipe: campo na abertura interna e na caixa **Atualizar**; aparece em Detalhes.
+- Os e-mails do chamado (abertura, respostas da equipe, resolvido) vão também para quem está em cópia. Quem está em cópia pode responder por e-mail, mesmo com domínio diferente do cliente.
+- Banco: migração `032_emails_copia.sql` (coluna `chamados.emails_copia` e `emails_saida.cc`).
+- **Ação manual após publicar:** atualizar o Apps Script do suporte@ com o novo `infra/gmail/sisporto-email.gs` (envio com cópia). Sem isso, as cópias não são enviadas.
+
 ## 1.8.0 — 26/10/2026 (nova identidade visual)
 - **Orçamento:** custo estimado R$ 90/mês · teto R$ 400 · corte automático R$ 500 · impacto desta versão: nenhum (só aparência).
 - Nova marca do SisPorto (identidade "Porto Soluções · produto"): símbolo com onda e pixels turquesa, nome SISPORTO e selo "by Porto Soluções".

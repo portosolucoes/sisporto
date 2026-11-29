@@ -1689,3 +1689,66 @@ class TestIdentidade18(Base):
         self.assertIn('class="marca-logo"', html)
         for e in ("📊", "🎧", "⏱", "📄", "🗂", "⚙", "🛡"):
             self.assertNotIn(e, html)
+
+
+class TestVersao181(Base):
+    """E-mails em cópia no chamado."""
+    TOKEN = "tok-teste"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.app.config["INTEGRACAO_TOKEN"] = cls.TOKEN
+
+    def test_normalizar_copia(self):
+        from app.chamados import normalizar_copia
+        self.assertEqual(normalizar_copia(" A@x.com; b@y.com.br,\na@x.com "), ["a@x.com", "b@y.com.br"])
+        self.assertEqual(normalizar_copia(""), [])
+        with self.assertRaises(ValueError):
+            normalizar_copia("a@x.com, invalido")
+        with self.assertRaises(ValueError):
+            normalizar_copia(",".join(f"u{i}@x.com" for i in range(11)))
+
+    def test_portal_abre_com_copia_e_edita(self):
+        cli = self.cliente_http("joao@clinicabeta.com.br")
+        self.assertIn('name="emails_copia"', cli.get("/portal/chamados/novo").get_data(as_text=True))
+        r = self.post(cli, "/portal/chamados/novo", {"titulo": "Com cópia", "descricao": "x", "prioridade": "media",
+                                                    "emails_copia": "Gerente@Beta.com.br; ti@parceiro.com"})
+        numero = int(re.search(r"/chamados/(\d+)", r.headers["Location"]).group(1))
+        ch = self.sql("SELECT id, emails_copia FROM chamados WHERE numero = %s", [numero])[0]
+        self.assertEqual(ch["emails_copia"], "gerente@beta.com.br; ti@parceiro.com")
+        mail = self.sql("SELECT para, cc FROM emails_saida WHERE chamado_id = %s AND evento = 'aberto'", [ch["id"]])[0]
+        self.assertEqual((mail["para"], mail["cc"]), ("joao@clinicabeta.com.br", "gerente@beta.com.br, ti@parceiro.com"))
+        self.assertIn("ti@parceiro.com", cli.get(f"/portal/chamados/{numero}").get_data(as_text=True))
+        self.post(cli, f"/portal/chamados/{numero}/copia", {"emails_copia": "novo@beta.com.br"})
+        self.assertEqual(self.sql("SELECT emails_copia FROM chamados WHERE id = %s", [ch["id"]])[0]["emails_copia"],
+                         "novo@beta.com.br")
+        # inválido não altera
+        self.post(cli, f"/portal/chamados/{numero}/copia", {"emails_copia": "sem-arroba"})
+        self.assertEqual(self.sql("SELECT emails_copia FROM chamados WHERE id = %s", [ch["id"]])[0]["emails_copia"],
+                         "novo@beta.com.br")
+        # outro cliente não acessa
+        outro = self.cliente_http("carla@alfalog.com.br") if self.sql(
+            "SELECT 1 FROM usuarios WHERE email = 'carla@alfalog.com.br'") else None
+        if outro:
+            self.assertEqual(self.post(outro, f"/portal/chamados/{numero}/copia", {"emails_copia": "x@y.com"}).status_code, 404)
+        # saída para o Apps Script leva o cc
+        saida = self.app.test_client().post("/integracao/email/saida", json={}, headers={"X-Token": self.TOKEN}).json
+        self.assertTrue(any(e.get("cc") for e in saida["emails"]))
+        # quem está em cópia pode responder por e-mail
+        r = self.app.test_client().post("/integracao/email/entrada", headers={"X-Token": self.TOKEN}, json={
+            "message_id": "cc-1", "de": "novo@beta.com.br", "assunto": f"Re: [#{numero}] Com cópia", "texto": "Obrigado"})
+        self.assertEqual(r.json["acao"], "resposta")
+
+    def test_equipe_edita_copia(self):
+        num = self.sql("""INSERT INTO chamados (cliente_id, solicitante_id, contrato_id, responsavel_id, titulo, descricao, prioridade, origem)
+                          VALUES (%s, %s, %s, %s, 'Cópia equipe', 'x', 'media', 'portal') RETURNING numero""",
+                       [self.ids["beta"], self.ids["joao"], self.ids["ct_beta"], self.ids["tec"]])[0]["numero"]
+        adm = self.cliente_http("contato@portosolucoes.com.br")
+        self.post(adm, f"/chamados/{num}/atualizar", {"status": "em_atendimento", "prioridade": "media",
+                                                     "responsavel_id": str(self.ids["tec"]),
+                                                     "contrato_id": str(self.ids["ct_beta"]),
+                                                     "emails_copia": "x@beta.com.br"})
+        self.assertEqual(self.sql("SELECT emails_copia FROM chamados WHERE numero = %s", [num])[0]["emails_copia"],
+                         "x@beta.com.br")
+        self.assertIn("x@beta.com.br", adm.get(f"/chamados/{num}").get_data(as_text=True))

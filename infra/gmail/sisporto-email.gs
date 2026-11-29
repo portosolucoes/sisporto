@@ -90,7 +90,9 @@ function enviar_() {
   var ok = [];
   (res.emails || []).forEach(function (e) {
     try {
-      GmailApp.sendEmail(e.para, e.assunto, e.corpo, { name: NOME_REMETENTE, replyTo: ENDERECO_SUPORTE });
+      var opc = { name: NOME_REMETENTE, replyTo: ENDERECO_SUPORTE };
+      if (e.cc) opc.cc = e.cc;
+      GmailApp.sendEmail(e.para, e.assunto, e.corpo, opc);
       ok.push(e.id);
     } catch (err) { console.error('Falha ao enviar ' + e.id + ': ' + err); }
   });
