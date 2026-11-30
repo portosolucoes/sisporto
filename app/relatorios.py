@@ -192,6 +192,7 @@ CATALOGO = [
     ("contratos", "Consumo de contratos", "Horas liberadas x consumidas, saldo, franquia mensal e excedentes.", "relatorios"),
     ("satisfacao", "Satisfação (CSAT e NPS)", "Avaliação dos chamados (1 a 5) e Net Promoter Score mensal dos clientes.", "relatorios"),
     ("prefaturamento", "Pré-faturamento do mês", "Quanto faturar de cada cliente: mensalidades, excedentes e horas avulsas aprovadas.", "relatorios_financeiros"),
+    ("vencimentos", "Vencimentos de contratos", "Parcelas financeiras dos contratos por período: vencidas, vencendo em 7 dias e a vencer, com totais.", "relatorios_financeiros"),
     ("rentabilidade", "Rentabilidade por cliente e contrato", "Receita estimada x custo dos recursos (custo/hora) e margem.", "relatorios_financeiros"),
 ]
 
@@ -512,8 +513,56 @@ def r_rentabilidade(de, ate, cliente):
                      + (f" Atenção: {sem_custo} recurso(s) sem custo/hora cadastrado." if sem_custo else ""))}
 
 
+def r_vencimentos(de, ate, cliente):
+    """Parcelas (contrato_vencimentos) com vencimento no período. Sem 'até' informado: até o fim do próximo mês."""
+    hoje = dt.datetime.now(TZ).date()
+    if not request.args.get("ate"):
+        ate = ((hoje.replace(day=1) + dt.timedelta(days=62)).replace(day=1)) - dt.timedelta(days=1)
+    f, p = _fcli("cl", cliente)
+    linhas = db().all(f"""
+        SELECT v.vencimento, coalesce(cl.nome_fantasia, cl.razao_social) AS cliente, ct.descricao AS contrato,
+               ct.tipo::text AS tipo, v.parcela,
+               (SELECT count(*) FROM contrato_vencimentos x WHERE x.contrato_id = v.contrato_id) AS total_parcelas,
+               v.valor, v.descricao, ct.ativo
+          FROM contrato_vencimentos v JOIN contratos ct ON ct.id = v.contrato_id JOIN clientes cl ON cl.id = ct.cliente_id
+         WHERE v.vencimento BETWEEN %s AND %s {f}
+         ORDER BY v.vencimento, cliente, ct.descricao, v.parcela""", [de, ate] + p)
+    rot = {"mensal_fixo": "Mensal fixo", "banco_horas": "Banco de horas", "hora_avulsa": "Hora avulsa",
+           "projeto": "Projeto", "proposta_avulsa": "Proposta avulsa"}
+    soma = {"vencida": 0.0, "7dias": 0.0, "avencer": 0.0}
+    por_cliente = {}
+    for l in linhas:
+        dias = (l["vencimento"] - hoje).days
+        l["situacao"] = "vencida" if dias < 0 else "7dias" if dias <= 7 else "avencer"
+        l["dias"] = dias
+        l["parcela_txt"] = f"{l['parcela']}/{l['total_parcelas']}"
+        l["tipo"] = rot.get(l["tipo"], l["tipo"])
+        v = float(l["valor"] or 0)
+        soma[l["situacao"]] += v
+        pc = por_cliente.setdefault(l["cliente"], {"cliente": l["cliente"], "parcelas": 0, "valor": 0.0,
+                                                    "vencido": 0.0, "a_vencer": 0.0})
+        pc["parcelas"] += 1
+        pc["valor"] += v
+        pc["vencido" if dias < 0 else "a_vencer"] += v
+    total = sum(soma.values())
+    return {"de": de, "ate": ate,
+            "cards": [("Total no período", total, "moeda"), ("Vencidas", soma["vencida"], "moeda"),
+                      ("Vencem em até 7 dias", soma["7dias"], "moeda"), ("A vencer", soma["avencer"], "moeda")],
+            "tabelas": [{"titulo": "Parcelas", "colunas": [
+                ("vencimento", "Vencimento", "data"), ("situacao", "Situação", "situacao"), ("cliente", "Cliente", "texto"),
+                ("contrato", "Contrato", "texto"), ("tipo", "Tipo", "texto"), ("parcela_txt", "Parcela", "texto"),
+                ("valor", "Valor", "moeda"), ("descricao", "Observação", "texto")], "linhas": linhas},
+                {"titulo": "Total por cliente", "colunas": [
+                    ("cliente", "Cliente", "texto"), ("parcelas", "Parcelas", "num"), ("vencido", "Vencido", "moeda"),
+                    ("a_vencer", "A vencer", "moeda"), ("valor", "Total", "moeda")],
+                 "linhas": sorted(por_cliente.values(), key=lambda x: -x["valor"])}],
+            "nota": "Parcelas cadastradas em Contratos → Vencimentos financeiros. Situação calculada pela data de hoje "
+                    "(o sistema ainda não registra pagamento: uma parcela já paga continua aparecendo como vencida)."}
+
+
 GERADORES = {"sla": r_sla, "chamados": r_chamados, "produtividade": r_produtividade, "contratos": r_contratos,
-             "satisfacao": r_satisfacao, "prefaturamento": r_prefaturamento, "rentabilidade": r_rentabilidade}
+             "satisfacao": r_satisfacao, "prefaturamento": r_prefaturamento, "rentabilidade": r_rentabilidade,
+             "vencimentos": r_vencimentos}
 
 
 @bp.get("/")
@@ -533,8 +582,11 @@ def relatorio(chave):
         abort(403)
     de, ate, cliente = _periodo()
     dados = GERADORES[chave](de, ate, cliente)
+    de, ate = dados.get("de", de), dados.get("ate", ate)
     if request.args.get("formato") == "xlsx":
         return _excel_generico(item[1], de, ate, dados)
+    if request.args.get("formato") == "csv":
+        return _csv_generico(chave, de, ate, dados)
     if request.args.get("formato") == "pdf":
         from . import pdf
         cli = db().val("SELECT coalesce(nome_fantasia, razao_social) FROM clientes WHERE id = %s", [cliente]) \
@@ -544,6 +596,36 @@ def relatorio(chave):
     clientes = db().all("SELECT id, coalesce(nome_fantasia, razao_social) AS nome FROM clientes ORDER BY 2")
     return render_template("equipe/relatorio.html", item=item, dados=dados, de=de, ate=ate, cliente=cliente,
                            clientes=clientes, chave=chave)
+
+
+SITUACOES = {"vencida": "Vencida", "7dias": "Vence em até 7 dias", "avencer": "A vencer"}
+
+
+def _csv_generico(chave, de, ate, dados):
+    """CSV da primeira tabela do relatório (padrão Excel em português: ';', vírgula decimal, BOM UTF-8)."""
+    import csv
+    t = dados["tabelas"][0] if dados["tabelas"] else {"colunas": [], "linhas": []}
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow([c[1] for c in t["colunas"]])
+    for l in t["linhas"]:
+        linha = []
+        for k, _rot, fmt in t["colunas"]:
+            v = l.get(k)
+            if v is None:
+                v = ""
+            elif fmt == "horas":
+                v = f"{v / 60:.2f}".replace(".", ",")
+            elif fmt in ("moeda", "num", "pct"):
+                v = f"{float(v):.2f}".replace(".", ",")
+            elif fmt == "data":
+                v = v.strftime("%d/%m/%Y")
+            elif fmt == "situacao":
+                v = SITUACOES.get(v, v)
+            linha.append(str(v).replace("\r", " ").replace("\n", " "))
+        w.writerow(linha)
+    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename={chave}_{de}_{ate}.csv"})
 
 
 def _excel_generico(titulo, de, ate, dados):
@@ -574,6 +656,8 @@ def _excel_generico(titulo, de, ate, dados):
                     v = round(v / 60, 2)
                 elif fmt in ("moeda", "num", "pct") and v is not None:
                     v = float(v)
+                elif fmt == "situacao":
+                    v = SITUACOES.get(v, v)
                 linha.append(v)
             sh.append(linha)
         for i, c in enumerate(t["colunas"]):

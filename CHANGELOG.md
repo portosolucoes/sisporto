@@ -3,6 +3,11 @@
 Toda versão informa o **orçamento**: custo mensal estimado, teto (R$ 400) e corte automático (R$ 500),
 conforme `infra/gcp/orcamento.conf`. Avisos de custo e travas vão sempre para contato@portosolucoes.com.br.
 
+## 1.9.1 — 30/11/2026 (relatório de vencimentos de contratos)
+- **Orçamento:** custo estimado R$ 90/mês · teto R$ 400 · corte automático R$ 500 · impacto desta versão: nenhum.
+- Novo relatório **Vencimentos de contratos** (Relatórios; exige "relatórios financeiros"): parcelas por período e cliente, com situação (vencida / vence em até 7 dias / a vencer), parcela n/total, valor e observação; cartões com totais e tabela "Total por cliente". Sem data final, mostra até o fim do próximo mês.
+- Exportação em Excel (.xlsx), CSV e PDF, e botão Imprimir (sem o menu lateral). CSV e Imprimir passam a existir em todos os relatórios da lista.
+
 ## 1.9.0 — 30/11/2026 (ajustes de atendimento, contratos e painel do cliente)
 - **Orçamento:** custo estimado R$ 90/mês · teto R$ 400 · corte automático R$ 500 · impacto desta versão: nenhum (só código e uma tabela pequena).
 - **Login:** o campo agora se chama "Usuário ou e-mail".

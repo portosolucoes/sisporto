@@ -1870,3 +1870,36 @@ class TestVersao190(Base):
         self.assertTrue(r.get_data(as_text=True).startswith("﻿Data;Cliente"))
         css = self.app.test_client().get("/static/app.css").get_data(as_text=True)
         self.assertIn("@media print", css)
+
+
+class TestVersao191(Base):
+    """Relatório de vencimentos de contratos."""
+
+    def test_relatorio_vencimentos(self):
+        import datetime as dt
+        hoje = dt.datetime.now(util.TZ).date()
+        adm = self.cliente_http("contato@portosolucoes.com.br")
+        self.post(adm, "/contratos/novo", {
+            "cliente_id": str(self.ids["alfa"]), "tipo": "projeto", "descricao": "Projeto vencimentos",
+            "valor_total": "900", "data_inicio": (hoje - dt.timedelta(days=30)).isoformat(),
+            "venc_data": [(hoje - dt.timedelta(days=5)).isoformat(), (hoje + dt.timedelta(days=3)).isoformat(),
+                          (hoje + dt.timedelta(days=20)).isoformat()],
+            "venc_valor": ["300", "300", "300"], "venc_desc": ["Entrada", "", ""]})
+        url = f"/relatorios/vencimentos?de={(hoje - dt.timedelta(days=10)).isoformat()}&ate={(hoje + dt.timedelta(days=40)).isoformat()}"
+        html = adm.get(url).get_data(as_text=True)
+        for t in ("Projeto vencimentos", "Vencida", "Vence em até 7 dias", "A vencer", "1/3", "900,00", "Total por cliente"):
+            self.assertIn(t, html)
+        self.assertIn("Vencimentos de contratos", adm.get("/relatorios/").get_data(as_text=True))
+        csv_ = adm.get(url + "&formato=csv")
+        self.assertIn("text/csv", csv_.headers["Content-Type"])
+        corpo = csv_.get_data(as_text=True)
+        self.assertTrue(corpo.startswith("\ufeffVencimento;Situação;Cliente"))
+        self.assertIn("300,00", corpo)
+        self.assertIn("Vencida", corpo)
+        x = adm.get(url + "&formato=xlsx")
+        self.assertEqual(x.status_code, 200)
+        self.assertIn("spreadsheetml", x.headers["Content-Type"])
+        self.assertEqual(adm.get(url + "&formato=pdf").status_code, 200)
+        # técnico sem acesso a relatórios financeiros não vê
+        tec = self.cliente_http("ana@portosolucoes.com.br")
+        self.assertIn(tec.get("/relatorios/vencimentos").status_code, (302, 403))

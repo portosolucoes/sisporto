@@ -29,6 +29,8 @@ def _fmt(v, fmt):
         return f"{float(v):.1f}%".replace(".", ",")
     if fmt == "data":
         return util.data(v)
+    if fmt == "situacao":
+        return {"vencida": "Vencida", "7dias": "Vence em 7 dias", "avencer": "A vencer"}.get(v, v)
     if fmt == "data_hora":
         return util.data_hora(v)
     if fmt == "num" and not isinstance(v, int):
