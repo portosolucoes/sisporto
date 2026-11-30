@@ -47,10 +47,15 @@
       <form method="post" action="{{ url_for('equipe.chamado_horas', numero=c.numero) }}" class="linha">
         {{ m.csrf_input() }}
         <div><label>Data</label><input type="date" name="data" value="{{ hoje.isoformat() }}" max="{{ hoje.isoformat() }}" required></div>
-        <div style="width:110px"><label>Duração</label><input type="text" name="duracao" placeholder="1:30" required></div>
+        <div style="width:110px"><label>Duração</label><input type="text" name="duracao" inputmode="numeric" title="Horas: 1:30, 1,5 ou 130 = 1h30; 2 = 2 horas; 45m = 45 minutos" placeholder="h:mm" required></div>
         <div style="width:170px"><label>Tipo de serviço</label><select name="tipo_servico_id" required>{% for t in tipos %}<option value="{{ t.id }}" {{ 'selected' if t.id == tipo_padrao }}>{{ t.nome }}</option>{% endfor %}</select></div>
         <div style="flex:1;min-width:220px"><label>O que foi feito</label><input type="text" name="descricao" required></div>
         <label class="check"><input type="checkbox" name="faturavel" value="1" checked> Faturável</label>
+        <div style="width:170px"><label>Status do chamado</label><select name="status_apos" aria-label="Status do chamado após lançar">
+          <option value="em_atendimento" selected>Em atendimento</option>
+          <option value="aguardando_cliente">Aguardando cliente</option>
+          <option value="resolvido">Resolvido</option>
+          <option value="">Manter como está</option></select></div>
         <button class="btn" {{ 'disabled' if bloqueio }}>Lançar</button>
       </form>
     </div>
@@ -126,7 +131,7 @@
         <div class="campo"><label>Tipo</label><select name="tipo"><option value="visita">Visita presencial</option><option value="reuniao">Reunião online</option></select></div>
         <div class="grid g2" style="gap:10px"><div class="campo"><label>Data</label><input type="date" name="data" min="{{ hoje.isoformat() }}" required></div>
         <div class="campo"><label>Hora</label><input type="time" name="hora" required></div></div>
-        <div class="campo"><label>Duração</label><input type="text" name="duracao" value="1h"></div>
+        <div class="campo"><label>Duração</label><input type="text" name="duracao" inputmode="numeric" title="Horas: 1:30, 1,5 ou 130 = 1h30; 2 = 2 horas; 45m = 45 minutos" value="1h"></div>
         <div class="campo"><label>Recurso</label><select name="recurso_id">{% for t in tecnicos %}<option value="{{ t.id }}" {{ 'selected' if (c.responsavel_id or usuario.id) == t.id }}>{{ t.nome }}</option>{% endfor %}</select></div>
         <div class="campo"><label>Local ou link</label><input type="text" name="local" placeholder="Endereço ou link do Meet"></div>
         <div class="campo"><label class="check"><input type="checkbox" name="convidar_cliente" value="1" checked> Convidar o solicitante</label></div>

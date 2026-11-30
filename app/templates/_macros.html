@@ -33,6 +33,7 @@
   <li class="{{ 'interna' if i.tipo == 'interna' }} {{ 'equipe' if i.perfil and i.perfil != 'cliente' }}">
     <div class="cab"><span><b>{{ i.autor }}</b>{% if i.tipo == 'interna' %} · nota interna{% endif %}</span><span>{{ i.em|data_hora }}</span></div>
     <div class="txt">{{ i.texto }}</div>
+    {% for a in i.anexos or [] %}<div class="anexo-msg"><a href="{{ url_for('anexos.baixar', anexo_id=a.id) }}">📎 {{ a.nome_arquivo }}</a> <span class="muted small">{{ (a.tamanho_bytes / 1048576)|round(1) }} MB</span></div>{% endfor %}
   </li>
   {% endif %}
 {% else %}
@@ -52,6 +53,7 @@
 {% endmacro %}
 
 {% macro lista_anexos(anexos) %}
+{% set anexos = anexos|selectattr('interacao_id', 'none')|list %}
 {% if anexos %}<div class="anexos"><h3>Anexos</h3><ul>
 {% for a in anexos %}<li><a href="{{ url_for('anexos.baixar', anexo_id=a.id) }}">📎 {{ a.nome_arquivo }}</a>{% if a.drive_url and usuario and usuario.perfil != 'cliente' %} <a class="small" href="{{ a.drive_url }}" target="_blank" rel="noopener">(Drive)</a>{% endif %}
 <span class="muted small">{{ (a.tamanho_bytes / 1048576)|round(1) }} MB · {{ a.autor }} · {{ a.criado_em|data_hora }}{% if a.tipo == 'interna' %} · interno{% endif %}</span></li>{% endfor %}

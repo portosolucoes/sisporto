@@ -82,7 +82,12 @@ class TestUtil(unittest.TestCase):
         self.assertEqual(p("1h30"), 90)
         self.assertEqual(p("2h"), 120)
         self.assertEqual(p("45m"), 45)
-        self.assertEqual(p("45"), 45)
+        self.assertEqual(p("45"), 45)      # 2 dígitos acima de 24: 0h45
+        self.assertEqual(p("2"), 120)      # número simples = horas
+        self.assertEqual(p("1,5"), 90)
+        self.assertEqual(p("130"), 90)
+        self.assertEqual(p("0045"), 45)
+        self.assertIsNone(p("190"))
         self.assertEqual(p("1,5h"), 90)
         self.assertIsNone(p("abc"))
 
@@ -156,7 +161,7 @@ class TestTelas(Base):
             with self.subTest(url=url):
                 r = c.get(url)
                 self.assertEqual(r.status_code, 200, f"{url}: {r.data[:500]!r}")
-        self.assertIn("restantes".encode(), c.get("/portal/").data)
+        self.assertIn("saldo".encode(), c.get("/portal/").data)
 
     def test_saude(self):
         r = self.app.test_client().get("/saude")
@@ -611,9 +616,15 @@ class TestEntrega1(Base):
         saldo = self.sql("SELECT horas_consumidas FROM vw_saldo_banco_horas WHERE contrato_id = %s",
                          [self.ids["ct_beta"]])[0]["horas_consumidas"]
         self.assertGreaterEqual(saldo, 3)
-        # painel do cliente mostra horas por tipo
+        # painel do cliente: pendente aparece em "Horas pendentes"; aprovada aparece por tipo em "Horas aprovadas"
         cli = self.cliente_http("joao@clinicabeta.com.br")
-        self.assertIn("Desenvolvimento web".encode(), cli.get("/portal/").data)
+        html = cli.get("/portal/").get_data(as_text=True)
+        self.assertIn("Horas pendentes", html)
+        self.assertNotIn("Desenvolvimento web", html)
+        self.sql("UPDATE apontamentos SET status = 'aprovado', aprovado_por = usuario_id, aprovado_em = now() WHERE id = %s", [a["id"]])
+        html = cli.get("/portal/").get_data(as_text=True)
+        self.assertIn("Desenvolvimento web", html)
+        self.assertIn("Horas aprovadas", html)
         # relatório + Excel
         r = adm.get(f"/relatorios/apontamentos?cliente={self.ids['beta']}&tipo={dev}")
         self.assertIn("Integração API".encode(), r.data)
@@ -1219,7 +1230,7 @@ class TestEntrega5(Base):
         adm = self.cliente_http("contato@portosolucoes.com.br")
         hd, dev = str(self.tipo("Help desk")), str(self.tipo("Desenvolvimento"))
         casos = [({"data_fim": "2025-12-01", "horas_pacote": "10"}, "anterior à data de início"),
-                 ({"dia_vencimento": "32", "horas_pacote": "10"}, "de 1 a 31"),
+                 ({"vigencia_meses": "200", "horas_pacote": "10"}, "de 1 a 120 meses"),
                  ({"mes_reajuste": "13", "horas_pacote": "10"}, "de 1 a 12"),
                  ({"item_tipo": [hd, hd], "item_horas": ["5", "5"]}, "só pode aparecer uma vez"),
                  ({"horas_pacote": "8", "item_tipo": [hd, dev], "item_horas": ["5", "5"]}, "passa das horas liberadas")]
@@ -1752,3 +1763,110 @@ class TestVersao181(Base):
         self.assertEqual(self.sql("SELECT emails_copia FROM chamados WHERE numero = %s", [num])[0]["emails_copia"],
                          "x@beta.com.br")
         self.assertIn("x@beta.com.br", adm.get(f"/chamados/{num}").get_data(as_text=True))
+
+
+class TestVersao190(Base):
+    """Ajustes da 1.9.0."""
+
+    def _chamado(self, responsavel=True, titulo="Teste 1.9"):
+        resp = self.ids["tec"] if responsavel else None
+        return self.sql("""INSERT INTO chamados (cliente_id, solicitante_id, contrato_id, responsavel_id, titulo, descricao,
+                                                 prioridade, origem, emails_copia)
+                           VALUES (%s,%s,%s,%s,%s,'x','media','portal','copia@beta.com.br')
+                           RETURNING id, numero""",
+                        [self.ids["beta"], self.ids["joao"], self.ids["ct_beta"], resp, titulo])[0]
+
+    def _tipo_hd(self):
+        return str(self.sql("SELECT id FROM tipos_servico WHERE nome = 'Help desk'")[0]["id"])
+
+    def test_login_e_menu(self):
+        html = self.app.test_client().get("/entrar").get_data(as_text=True)
+        self.assertIn("Usuário ou e-mail", html)
+        self.assertNotIn("Código de usuário", html)
+        adm = self.cliente_http("contato@portosolucoes.com.br")
+        html = adm.get("/clientes/%d" % self.ids["beta"]).get_data(as_text=True)
+        self.assertLess(html.index('data-pasta="Atendimento"'), html.index('data-pasta="Cadastros"'))
+        self.assertLess(html.index('data-pasta="Cadastros"'), html.index('data-pasta="Horas"'))
+        self.assertIn("/usuarios-clientes?cliente=%d" % self.ids["beta"], html)
+
+    def test_apontamento_sugere_em_atendimento_e_exige_responsavel(self):
+        import datetime as dt
+        hoje = dt.datetime.now(util.TZ).date().isoformat()
+        eq = self.cliente_http("ana@portosolucoes.com.br")
+        c = self._chamado()
+        html = eq.get(f"/chamados/{c['numero']}").get_data(as_text=True)
+        self.assertIn('<option value="em_atendimento" selected>', html)
+        self.post(eq, f"/chamados/{c['numero']}/horas", {"data": hoje, "duracao": "2", "descricao": "Análise",
+                                                        "faturavel": "1", "tipo_servico_id": self._tipo_hd(),
+                                                        "status_apos": "em_atendimento"})
+        r = self.sql("SELECT status FROM chamados WHERE id = %s", [c["id"]])[0]
+        self.assertEqual(r["status"], "em_atendimento")
+        self.assertEqual(self.sql("SELECT minutos FROM apontamentos WHERE chamado_id = %s", [c["id"]])[0]["minutos"], 120)
+        sem = self._chamado(responsavel=False, titulo="Sem responsável")
+        r = self.post(eq, f"/chamados/{sem['numero']}/horas", {"data": hoje, "duracao": "1", "descricao": "x",
+                                                              "tipo_servico_id": self._tipo_hd()}, follow_redirects=True)
+        self.assertIn("responsável", r.get_data(as_text=True))
+        self.assertFalse(self.sql("SELECT 1 FROM apontamentos WHERE chamado_id = %s", [sem["id"]]))
+
+    def test_email_com_texto_e_anexo_e_resposta_do_cliente(self):
+        import io
+        eq = self.cliente_http("ana@portosolucoes.com.br")
+        c = self._chamado(titulo="E-mail 1.9")
+        self.post(eq, f"/chamados/{c['numero']}/responder", {
+            "texto": "Segue a correção aplicada.", "anexo": (io.BytesIO(b"PK\x03\x04teste"), "log.zip")},
+            content_type="multipart/form-data")
+        mail = self.sql("SELECT corpo, cc FROM emails_saida WHERE chamado_id = %s AND evento = 'resposta'", [c["id"]])[0]
+        self.assertIn("Segue a correção aplicada.", mail["corpo"])
+        self.assertIn("log.zip", mail["corpo"])
+        self.assertEqual(mail["cc"], "copia@beta.com.br")
+        # o anexo aparece dentro da mensagem na conversa
+        html = eq.get(f"/chamados/{c['numero']}").get_data(as_text=True)
+        self.assertIn('class="anexo-msg"', html)
+        # resposta do cliente vai para o responsável, com o texto
+        cli = self.cliente_http("joao@clinicabeta.com.br")
+        self.post(cli, f"/portal/chamados/{c['numero']}/responder", {"texto": "Funcionou, obrigado!"})
+        m2 = self.sql("""SELECT para, corpo FROM emails_saida WHERE chamado_id = %s AND evento = 'resposta_cliente'""",
+                      [c["id"]])[0]
+        self.assertEqual(m2["para"], "ana@portosolucoes.com.br")
+        self.assertIn("Funcionou, obrigado!", m2["corpo"])
+
+    def test_contrato_vigencia_e_parcelas(self):
+        from app.rotas_equipe import validade_por_vigencia
+        import datetime as dt
+        self.assertEqual(validade_por_vigencia(dt.date(2026, 1, 1), 12), dt.date(2026, 12, 31))
+        self.assertEqual(validade_por_vigencia(dt.date(2026, 3, 15), 3), dt.date(2026, 6, 14))
+        adm = self.cliente_http("contato@portosolucoes.com.br")
+        mes = dt.datetime.now(util.TZ).date().replace(day=1)
+        self.post(adm, "/contratos/novo", {
+            "cliente_id": str(self.ids["alfa"]), "tipo": "projeto", "descricao": "Projeto parcelado",
+            "valor_total": "3000", "valor_hora": "150", "horas_pacote": "20", "data_inicio": mes.isoformat(),
+            "vigencia_meses": "6", "venc_data": [mes.isoformat(), (mes + dt.timedelta(days=40)).isoformat(), ""],
+            "venc_valor": ["1500", "1500", ""], "venc_desc": ["Entrada", "", ""]})
+        ct = self.sql("SELECT id, data_fim, vigencia_meses FROM contratos WHERE descricao = 'Projeto parcelado'")[0]
+        self.assertEqual(ct["vigencia_meses"], 6)
+        self.assertEqual(ct["data_fim"], validade_por_vigencia(mes, 6))
+        parc = self.sql("SELECT parcela, valor FROM contrato_vencimentos WHERE contrato_id = %s ORDER BY parcela", [ct["id"]])
+        self.assertEqual([(p["parcela"], float(p["valor"])) for p in parc], [(1, 1500.0), (2, 1500.0)])
+        self.assertIn("Vencimentos financeiros", adm.get(f"/contratos/{ct['id']}").get_data(as_text=True))
+        # pré-faturamento lista o projeto com a parcela do mês e o banco de horas
+        html = adm.get("/relatorios/prefaturamento?mes=" + mes.strftime("%Y-%m")).get_data(as_text=True)
+        self.assertIn("Projeto parcelado", html)
+        self.assertIn("1.500,00", html)
+        # parcela sem data é recusada
+        r = self.post(adm, "/contratos/novo", {"cliente_id": str(self.ids["alfa"]), "tipo": "projeto",
+                                               "descricao": "Parcela sem data", "valor_total": "10",
+                                               "data_inicio": mes.isoformat(), "venc_data": [""], "venc_valor": ["5"],
+                                               "venc_desc": [""]}, follow_redirects=True)
+        self.assertIn("data de vencimento da parcela", r.get_data(as_text=True))
+
+    def test_relatorio_apontamentos_csv_e_impressao(self):
+        adm = self.cliente_http("contato@portosolucoes.com.br")
+        html = adm.get("/relatorios/apontamentos").get_data(as_text=True)
+        self.assertIn("formato=csv", html)
+        self.assertIn("window.print()", html)
+        r = adm.get("/relatorios/apontamentos?formato=csv")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/csv", r.headers["Content-Type"])
+        self.assertTrue(r.get_data(as_text=True).startswith("﻿Data;Cliente"))
+        css = self.app.test_client().get("/static/app.css").get_data(as_text=True)
+        self.assertIn("@media print", css)

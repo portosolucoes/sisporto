@@ -43,9 +43,10 @@ def validar(arquivo):
 
 def salvar(chamado_id, interacao_id, anexo, usuario_id):
     nome, dados, mime = anexo
-    db().run("""INSERT INTO chamado_anexos (chamado_id, interacao_id, nome_arquivo, tamanho_bytes, tipo_mime,
-                                           arquivo, enviado_por)
-                VALUES (%s,%s,%s,%s,%s,%s,%s)""", [chamado_id, interacao_id, nome, len(dados), mime, dados, usuario_id])
+    return db().val("""INSERT INTO chamado_anexos (chamado_id, interacao_id, nome_arquivo, tamanho_bytes, tipo_mime,
+                                                  arquivo, enviado_por)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                    [chamado_id, interacao_id, nome, len(dados), mime, dados, usuario_id])
 
 
 def listar(chamado_id, incluir_internos=True):

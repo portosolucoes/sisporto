@@ -16,9 +16,9 @@
     <div class="campo"><label>Valor hora de venda (R$)</label><input type="text" name="valor_hora" value="{{ ct.valor_hora or '' }}" inputmode="decimal"><div class="ajuda">Preço da hora para este cliente: usado em hora avulsa, excedentes, pré-faturamento e rentabilidade.</div></div>
     <div class="campo"><label>Horas liberadas</label><input type="text" name="horas_pacote" value="{{ ct.horas_pacote or '' }}" inputmode="decimal"><div class="ajuda">Total de horas do pacote ou do projeto/suporte (no mensal fixo, por mês). Preenchida pela franquia ou pela soma dos itens; o sistema controla o saldo.</div></div>
     <div class="campo"><label>Valor total (R$)</label><input type="text" name="valor_total" value="{{ ct.valor_total or '' }}" inputmode="decimal"><div class="ajuda">Projeto e proposta avulsa.</div></div>
-    <div class="campo"><label>Dia de vencimento</label><input type="number" min="1" max="31" name="dia_vencimento" value="{{ ct.dia_vencimento or '' }}"></div>
-    <div class="campo"><label>Início *</label><input type="date" name="data_inicio" id="data_inicio" value="{{ ct.data_inicio or '' }}" required></div>
-    <div class="campo"><label>Fim / validade</label><input type="date" name="data_fim" id="data_fim" min="{{ ct.data_inicio or '' }}" value="{{ ct.data_fim or '' }}"></div>
+    <div class="campo"><label>Início *</label><input type="date" name="data_inicio" id="data_inicio" value="{{ ct.data_inicio or '' }}" data-novo="{{ 1 if novo else 0 }}" required></div>
+    <div class="campo"><label>Vigência (meses)</label><input type="number" min="1" max="120" name="vigencia_meses" id="vigencia_meses" value="{{ ct.vigencia_meses or '' }}" placeholder="Ex.: 12"><div class="ajuda">Início + vigência preenche a validade. Pode ser menor que 12 meses.</div></div>
+    <div class="campo"><label>Validade</label><input type="date" name="data_fim" id="data_fim" min="{{ ct.data_inicio or '' }}" value="{{ ct.data_fim or '' }}"><div class="ajuda">Último dia do contrato. Ao preencher, a vigência é recalculada.</div></div>
     <div class="campo"><label>Índice de reajuste</label><input type="text" name="indice_reajuste" value="{{ ct.indice_reajuste or '' }}" placeholder="IPCA, IGP-M"></div>
     <div class="campo"><label>Política de SLA (prazos)</label><select name="sla_politica_id">
       {% for p in politicas %}<option value="{{ '' if p.padrao else p.id }}" {{ 'selected' if (ct.sla_politica_id|string) == (p.id|string) or (p.padrao and not ct.sla_politica_id) }}>{{ p.nome }}{{ ' (padrão)' if p.padrao }}</option>{% endfor %}
@@ -37,6 +37,24 @@
     <td><button type="button" class="link-btn remover-item" aria-label="Remover item">×</button></td></tr>{% endfor %}
   </tbody></table></div>
   <p><button type="button" class="btn sec peq" id="add-item">+ Adicionar tipo de serviço</button> <span class="muted small" id="soma-itens"></span></p>
+  <h3 style="margin-top:8px">Vencimentos financeiros (parcelas)</h3>
+  <p class="ajuda" style="margin-top:0">Datas e valores de cada pagamento. Use <b>Gerar parcelas</b> para criar uma série mensal; depois ajuste datas e valores à vontade. As parcelas do mês aparecem no pré-faturamento.</p>
+  <div class="linha" style="align-items:flex-end;margin-bottom:8px">
+    <div style="width:110px"><label>Nº de parcelas</label><input type="number" min="1" max="120" id="ger-qtd" placeholder="12"></div>
+    <div><label>1º vencimento</label><input type="date" id="ger-data"></div>
+    <div style="width:140px"><label>Valor da parcela (R$)</label><input type="text" id="ger-valor" inputmode="decimal" placeholder="automático"></div>
+    <button type="button" class="btn sec peq" id="ger-parcelas">Gerar parcelas</button>
+  </div>
+  <div class="tabela"><table><thead><tr><th style="width:60px">Nº</th><th style="width:170px">Vencimento</th><th style="width:150px">Valor (R$)</th><th>Observação</th><th></th></tr></thead>
+  <tbody id="vencimentos">
+  {% for p in (venc or [{}]) %}<tr class="venc">
+    <td class="num-parcela muted">{{ loop.index if p.vencimento else '' }}</td>
+    <td><input type="date" name="venc_data" value="{{ p.vencimento or '' }}" aria-label="Vencimento"></td>
+    <td><input type="text" name="venc_valor" value="{{ p.valor if p.valor is not none else '' }}" inputmode="decimal" aria-label="Valor"></td>
+    <td><input type="text" name="venc_desc" value="{{ p.descricao or '' }}" aria-label="Observação"></td>
+    <td><button type="button" class="link-btn remover-venc" aria-label="Remover parcela">×</button></td></tr>{% endfor %}
+  </tbody></table></div>
+  <p><button type="button" class="btn sec peq" id="add-venc">+ Adicionar parcela</button> <span class="muted small" id="soma-venc"></span></p>
   <div class="campo"><label>Observações</label><textarea name="observacoes" style="min-height:70px">{{ ct.observacoes or '' }}</textarea></div>
   {% if not novo %}<div class="campo"><label class="check"><input type="checkbox" name="ativo" value="1" {{ 'checked' if ct.ativo in (true, '1') }}> Contrato ativo</label></div>{% endif %}
   <button class="btn">Salvar</button> <a class="btn sec" href="{{ volta }}">Cancelar</a>

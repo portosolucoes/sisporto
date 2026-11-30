@@ -199,12 +199,38 @@
     if (['mensal_fixo', 'projeto', 'proposta_avulsa'].indexOf(t) >= 0 && fr !== null && (hp.dataset.auto === '1' || !hp.value)) { hp.value = String(fr).replace('.', ','); hp.dataset.auto = '1'; }
   }
   [franq, vh, tipo].forEach(function (el) { el.addEventListener('input', sugerir); el.addEventListener('change', sugerir); });
-  // vigência: fim não pode ser antes do início
-  var di = document.getElementById('data_inicio'), df = document.getElementById('data_fim');
-  function vig() { df.min = di.value || ''; df.setCustomValidity(df.value && di.value && df.value < di.value ? 'A data de fim não pode ser anterior ao início.' : ''); }
-  di.addEventListener('change', vig); df.addEventListener('change', vig); vig();
-  // dia de vencimento / mês do reajuste
-  [['dia_vencimento', 31, 'Dia de vencimento: de 1 a 31.'], ['mes_reajuste', 12, 'Mês do reajuste: de 1 a 12.']].forEach(function (x) {
+  // vigência (meses) <-> validade: início + vigência = validade; validade preenchida recalcula a vigência
+  var di = document.getElementById('data_inicio'), df = document.getElementById('data_fim'), vm2 = document.getElementById('vigencia_meses');
+  function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function ler(v) { var p = (v || '').split('-'); return p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2]) : null; }
+  function somaMeses(d, n) { var r = new Date(d.getFullYear(), d.getMonth() + n, 1), ult = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate(); r.setDate(Math.min(d.getDate(), ult)); return r; }
+  if (di.dataset.novo === '1' && !di.value) di.value = iso(new Date());  // sugestão: hoje
+  function validar() {
+    df.min = di.value || '';
+    df.setCustomValidity(df.value && di.value && df.value < di.value ? 'A validade não pode ser anterior ao início.' : '');
+    var n = parseInt(vm2.value, 10);
+    vm2.setCustomValidity(vm2.value && (isNaN(n) || n < 1 || n > 120) ? 'Vigência: de 1 a 120 meses.' : '');
+  }
+  function porVigencia() {
+    var i = ler(di.value), n = parseInt(vm2.value, 10);
+    if (i && n >= 1 && n <= 120) { var f = somaMeses(i, n); f.setDate(f.getDate() - 1); df.value = iso(f); }
+    validar();
+  }
+  function porValidade() {
+    var i = ler(di.value), f = ler(df.value);
+    if (i && f && f >= i) {
+      var g = new Date(f); g.setDate(g.getDate() + 1);
+      var n = (g.getFullYear() - i.getFullYear()) * 12 + (g.getMonth() - i.getMonth()) + (g.getDate() > i.getDate() ? 1 : 0);  // fração de mês conta como mês
+      vm2.value = Math.max(1, Math.min(120, n));
+    }
+    validar();
+  }
+  vm2.addEventListener('input', porVigencia);
+  df.addEventListener('change', porValidade);
+  di.addEventListener('change', function () { if (vm2.value) porVigencia(); else validar(); });
+  validar();
+  // mês do reajuste
+  [['mes_reajuste', 12, 'Mês do reajuste: de 1 a 12.']].forEach(function (x) {
     var el = f.elements[x[0]]; if (!el) return;
     el.addEventListener('input', function () { var v = parseInt(el.value, 10); el.setCustomValidity(el.value && (isNaN(v) || v < 1 || v > x[1]) ? x[2] : ''); });
   });
@@ -228,6 +254,47 @@
     if (linhas.length > 1) tr.remove(); else tr.querySelectorAll('input,select').forEach(function (i) { i.value = ''; });
     somar();
   });
+  // vencimentos financeiros (parcelas)
+  var cv = document.getElementById('vencimentos'), sv = document.getElementById('soma-venc');
+  function renumerar() {
+    var t = 0, k = 0;
+    cv.querySelectorAll('tr.venc').forEach(function (tr) {
+      var d = tr.querySelector('[name=venc_data]'), v = num(tr.querySelector('[name=venc_valor]').value);
+      tr.querySelector('.num-parcela').textContent = d.value ? ++k : '';
+      if (v !== null) t += v;
+      d.setCustomValidity(!d.value && (tr.querySelector('[name=venc_valor]').value || tr.querySelector('[name=venc_desc]').value) ? 'Informe a data de vencimento.' : '');
+    });
+    sv.textContent = k ? k + ' parcela(s) · total R$ ' + br(t) : '';
+  }
+  function linhaVenc(d, v) {
+    var tr = cv.querySelector('tr.venc'), vazia = !tr.querySelector('[name=venc_data]').value && !tr.querySelector('[name=venc_valor]').value && cv.querySelectorAll('tr.venc').length === 1;
+    var novo = vazia ? tr : tr.cloneNode(true);
+    novo.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+    novo.querySelector('[name=venc_data]').value = d || ''; novo.querySelector('[name=venc_valor]').value = v || '';
+    if (!vazia) cv.appendChild(novo);
+    return novo;
+  }
+  cv.addEventListener('input', renumerar); cv.addEventListener('change', renumerar);
+  cv.addEventListener('click', function (e) {
+    if (!e.target.classList.contains('remover-venc')) return;
+    var tr = e.target.closest('tr');
+    if (cv.querySelectorAll('tr.venc').length > 1) tr.remove(); else tr.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+    renumerar();
+  });
+  document.getElementById('add-venc').addEventListener('click', function () { linhaVenc('', '').querySelector('[name=venc_data]').focus(); renumerar(); });
+  document.getElementById('ger-parcelas').addEventListener('click', function () {
+    var q = parseInt(document.getElementById('ger-qtd').value, 10), p = ler(document.getElementById('ger-data').value || di.value);
+    if (!(q >= 1 && q <= 120) || !p) { alertaVenc('Informe o número de parcelas e o 1º vencimento.'); return; }
+    var val = num(document.getElementById('ger-valor').value);
+    if (val === null) { var vt = num(f.elements.valor_total.value), vmes = num(f.elements.valor_mensal.value); val = vt !== null ? vt / q : vmes; }
+    var temDados = Array.prototype.some.call(cv.querySelectorAll('[name=venc_data]'), function (i) { return i.value; });
+    if (temDados && !window.confirm('Substituir as parcelas já informadas?')) return;
+    cv.querySelectorAll('tr.venc').forEach(function (tr, i) { if (i) tr.remove(); else tr.querySelectorAll('input').forEach(function (x) { x.value = ''; }); });
+    for (var i = 0; i < q; i++) linhaVenc(iso(somaMeses(p, i)), val !== null && val !== undefined ? br(val) : '');
+    renumerar();
+  });
+  function alertaVenc(t) { sv.textContent = t; sv.style.color = 'var(--bad)'; setTimeout(function () { sv.style.color = ''; renumerar(); }, 3500); }
+  renumerar();
   document.getElementById('add-item').addEventListener('click', function () {
     var novo = corpo.querySelector('tr.item').cloneNode(true);
     novo.querySelectorAll('input,select').forEach(function (i) { i.value = ''; });
@@ -282,5 +349,27 @@
           box.hidden = !itens.length;
         }).catch(function () {});
     }, 350);
+  });
+})();
+
+// duração (horas): ao sair do campo mostra no formato h:mm (2 = 2:00, 1,5 = 1:30, 130 = 1:30, 45m = 0:45)
+(function () {
+  function minutos(t) {
+    t = (t || '').trim().toLowerCase().replace(/\s/g, ''); var m;
+    if (!t) return null;
+    if ((m = t.match(/^(\d+):(\d{1,2})$/)) || (m = t.match(/^(\d+)h(\d{1,2})?m?$/))) return +m[1] * 60 + +(m[2] || 0);
+    if ((m = t.match(/^(\d+(?:[.,]\d+)?)h$/))) return Math.round(parseFloat(m[1].replace(',', '.')) * 60);
+    if ((m = t.match(/^(\d+)(?:m|min)$/))) return +m[1];
+    if ((m = t.match(/^(\d+[.,]\d+)$/))) return Math.round(parseFloat(m[1].replace(',', '.')) * 60);
+    if (/^\d{1,4}$/.test(t)) { var n = +t; if (t.length <= 2 && n <= 24) return n * 60; var mi = n % 100; return mi < 60 ? Math.floor(n / 100) * 60 + mi : null; }
+    return null;
+  }
+  document.querySelectorAll('input[name=duracao]').forEach(function (el) {
+    el.addEventListener('blur', function () {
+      if (!el.value.trim()) { el.setCustomValidity(''); return; }
+      var v = minutos(el.value);
+      if (v === null || v <= 0 || v > 1440) { el.setCustomValidity('Duração inválida. Exemplos: 1:30, 1,5, 2 (horas) ou 45m.'); el.reportValidity(); return; }
+      el.setCustomValidity(''); el.value = Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0');
+    });
   });
 })();

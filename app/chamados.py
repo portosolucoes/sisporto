@@ -122,10 +122,16 @@ def linha_do_tempo(chamado_id, incluir_internas=True):
     """Mensagens + mudanças de status em ordem cronológica."""
     filtro = "" if incluir_internas else "AND i.tipo = 'publica'"
     msgs = db().all(f"""
-        SELECT 'msg' AS tipo_item, i.criado_em AS em, i.tipo, i.texto,
+        SELECT 'msg' AS tipo_item, i.id, i.criado_em AS em, i.tipo, i.texto,
                coalesce(u.nome, i.autor_email, 'Sistema') AS autor, u.perfil
           FROM chamado_interacoes i LEFT JOIN usuarios u ON u.id = i.autor_id
          WHERE i.chamado_id = %s {filtro}""", [chamado_id])
+    anexos = {}
+    for a in db().all("""SELECT id, interacao_id, nome_arquivo, tamanho_bytes FROM chamado_anexos
+                          WHERE chamado_id = %s AND interacao_id IS NOT NULL ORDER BY id""", [chamado_id]):
+        anexos.setdefault(a["interacao_id"], []).append(a)
+    for m in msgs:
+        m["anexos"] = anexos.get(m["id"], [])
     hist = db().all("""
         SELECT 'status' AS tipo_item, h.em, h.de::text AS de, h.para::text AS para,
                coalesce(u.nome, 'Sistema') AS autor

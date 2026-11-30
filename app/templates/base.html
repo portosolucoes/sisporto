@@ -64,6 +64,14 @@
           {% if pode('conhecimento') %}{{ item('kb.lista', 'Base de conhecimento', ep in ('kb.lista', 'kb.ver', 'kb.editar')) }}{% endif %}
         {% endcall %}
         {% endif %}
+        {% call pasta('Cadastros', 'cadastros', ['equipe.clientes', 'equipe.cliente', 'equipe.cliente_novo', 'equipe.contrato', 'equipe.contrato_novo', 'contratos.*', 'equipe.usuarios_clientes', 'equipe.equipe_lista', 'equipe.usuario_editar', 'equipe.acessos', 'equipe.importar', 'equipe.tipos_servico']) %}
+          {{ item('equipe.clientes', 'Clientes', ep in ('equipe.clientes', 'equipe.cliente', 'equipe.cliente_novo')) }}
+          {% if pode('contratos') %}{{ item('contratos.lista', 'Contratos', ep.startswith('contratos.') or ep in ('equipe.contrato', 'equipe.contrato_novo')) }}{% endif %}
+          {% if pode('clientes') %}{{ item('equipe.usuarios_clientes', 'Usuários de clientes') }}{% endif %}
+          {% if adm %}{{ item('equipe.equipe_lista', 'Recursos', ep in ('equipe.equipe_lista', 'equipe.usuario_editar')) }}{% endif %}
+          {% if pode('config') %}{{ item('equipe.tipos_servico', 'Tipos de serviço') }}{% endif %}
+          {% if pode('importar') %}{{ item('equipe.importar', 'Importar planilha') }}{% endif %}
+        {% endcall %}
         {% if pode('horas') or adm or pode('contratos') %}
         {% call pasta('Horas', 'horas', ['equipe.horas', 'gestao.apontamento_proprio', 'gestao.aprovacao', 'gestao.apontamentos', 'gestao.apontamento_admin', 'gestao.saldos', 'extras.lista', 'gestao.fechamento']) %}
           {% if pode('horas') or adm %}{{ item('equipe.horas', 'Minhas horas', ep in ('equipe.horas', 'gestao.apontamento_proprio')) }}{% endif %}
@@ -80,14 +88,6 @@
           {% for c in catalogo_relatorios if pode(c[3]) %}<a href="{{ url_for('relatorios.apontamentos') if c[0] == 'apontamentos' else url_for('relatorios.relatorio', chave=c[0]) }}" class="{{ 'ativo' if (ep == 'relatorios.relatorio' and request.view_args.chave == c[0]) or (c[0] == 'apontamentos' and ep == 'relatorios.apontamentos') }}">{{ c[1] }}</a>{% endfor %}
         {% endcall %}
         {% endif %}
-        {% call pasta('Cadastros', 'cadastros', ['equipe.clientes', 'equipe.cliente', 'equipe.cliente_novo', 'equipe.contrato', 'equipe.contrato_novo', 'contratos.*', 'equipe.usuarios_clientes', 'equipe.equipe_lista', 'equipe.usuario_editar', 'equipe.acessos', 'equipe.importar', 'equipe.tipos_servico']) %}
-          {{ item('equipe.clientes', 'Clientes', ep in ('equipe.clientes', 'equipe.cliente', 'equipe.cliente_novo')) }}
-          {% if pode('contratos') %}{{ item('contratos.lista', 'Contratos', ep.startswith('contratos.') or ep in ('equipe.contrato', 'equipe.contrato_novo')) }}{% endif %}
-          {% if pode('clientes') %}{{ item('equipe.usuarios_clientes', 'Usuários de clientes') }}{% endif %}
-          {% if adm %}{{ item('equipe.equipe_lista', 'Recursos', ep in ('equipe.equipe_lista', 'equipe.usuario_editar')) }}{% endif %}
-          {% if pode('config') %}{{ item('equipe.tipos_servico', 'Tipos de serviço') }}{% endif %}
-          {% if pode('importar') %}{{ item('equipe.importar', 'Importar planilha') }}{% endif %}
-        {% endcall %}
         {% if pode('config') %}
         {% call pasta('Configurações', 'config', ['equipe.config_sla', 'equipe.config_integracoes', 'equipe.config_marca', 'kb.respostas']) %}
           {{ item('equipe.config_sla', 'Prazos (SLA)') }}

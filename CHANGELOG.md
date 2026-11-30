@@ -3,6 +3,26 @@
 Toda versão informa o **orçamento**: custo mensal estimado, teto (R$ 400) e corte automático (R$ 500),
 conforme `infra/gcp/orcamento.conf`. Avisos de custo e travas vão sempre para contato@portosolucoes.com.br.
 
+## 1.9.0 — 30/11/2026 (ajustes de atendimento, contratos e painel do cliente)
+- **Orçamento:** custo estimado R$ 90/mês · teto R$ 400 · corte automático R$ 500 · impacto desta versão: nenhum (só código e uma tabela pequena).
+- **Login:** o campo agora se chama "Usuário ou e-mail".
+- **Menu:** Cadastros logo abaixo de Atendimento.
+- **Cliente:** link "Ver na listagem de usuários" no quadro de usuários do cliente.
+- **Chamado:**
+  - ao lançar horas, o sistema sugere o status "Em atendimento" (dá para escolher outro ou manter);
+  - lançamento continua bloqueado em chamado sem responsável (mensagem na tela e no servidor);
+  - campo Duração trata horas: 2 = 2h, 1,5 = 1h30, 130 = 1h30, 45m = 45 min; ao sair do campo vira h:mm;
+  - anexo aparece dentro da mensagem na conversa (não só na lista do topo).
+- **E-mails:** o texto da mensagem vai no corpo do e-mail, com nome e link dos anexos; abertura leva a descrição; resolvido leva a mensagem da equipe; resposta do cliente no portal agora avisa o responsável (com cópia para os e-mails em cópia).
+- **Contrato:**
+  - "Vigência (meses)" → preenche a "Validade" (início + vigência); preencher a validade recalcula a vigência;
+  - "Fim / validade" passa a se chamar "Validade"; início sugerido = hoje; validade não pode ser antes do início;
+  - "Dia de vencimento" virou a grade **Vencimentos financeiros (parcelas)**, com "Gerar parcelas" (série mensal) e totalizador.
+- **Painel do cliente (portal):** filtro por mês; um quadro único **Contratos** (franquia do mensal fixo mesmo sem franquia cadastrada — usa as horas liberadas; saldo dos pacotes/projetos); **Horas aprovadas** por tipo de serviço com total; **Horas pendentes** por contrato com total; barras em % do total (antes a maior barra ficava sempre cheia).
+- **Pré-faturamento:** lista também banco de horas e projetos (horas aprovadas no mês) e soma as parcelas que vencem no mês.
+- **Relatório de apontamentos:** botão Imprimir (sai só o relatório, sem o menu lateral), exportação CSV além de Excel/PDF, barras em % do total e total por quadro.
+- Banco: migração `033_contrato_vencimentos.sql` (coluna `contratos.vigencia_meses` e tabela `contrato_vencimentos`). O antigo `dia_vencimento` fica guardado, sem uso na tela.
+
 ## 1.8.1 — 29/11/2026 (e-mails em cópia no chamado)
 - **Orçamento:** custo estimado R$ 90/mês · teto R$ 400 · corte automático R$ 500 · impacto desta versão: nenhum.
 - Novo campo **E-mails em cópia** no chamado (até 10, separados por ponto e vírgula; vírgula também é aceita). Cada e-mail é conferido antes de salvar.

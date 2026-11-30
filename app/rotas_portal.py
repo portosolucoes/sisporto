@@ -32,31 +32,54 @@ def _cid():
 def painel():
     cid = _cid()
     hoje = dt.datetime.now(TZ).date()
-    mes = hoje.replace(day=1)
+    try:
+        mes = dt.date.fromisoformat((request.args.get("mes") or "")[:7] + "-01")
+    except ValueError:
+        mes = hoje.replace(day=1)
+    prox = (mes + dt.timedelta(days=32)).replace(day=1)
     empresa = db().one("SELECT * FROM clientes WHERE id = %s", [cid])
     horas_mes = db().one("""SELECT coalesce(sum(minutos_total),0) AS total,
                                    coalesce(sum(minutos_faturaveis_aprovados),0) AS aprovadas,
                                    coalesce(sum(chamados_atendidos),0) AS chamados
                               FROM vw_horas_mes WHERE cliente_id = %s AND mes = %s""", [cid, mes])
     historico = db().all("""SELECT mes, sum(minutos_total) AS minutos FROM vw_horas_mes
-                             WHERE cliente_id = %s AND mes > %s GROUP BY mes ORDER BY mes""",
-                         [cid, (mes - dt.timedelta(days=170)).replace(day=1)])
-    bancos = db().all("""SELECT * FROM vw_saldo_banco_horas s JOIN contratos c ON c.id = s.contrato_id
-                          WHERE s.cliente_id = %s AND c.ativo""", [cid])
-    franquias = db().all("""SELECT f.*, c.descricao FROM contratos c
-                              LEFT JOIN vw_franquia_mes f ON f.contrato_id = c.id AND f.mes = %s
-                             WHERE c.cliente_id = %s AND c.ativo AND c.tipo = 'mensal_fixo'
-                               AND c.franquia_horas IS NOT NULL""", [mes, cid])
-    por_tipo = db().all("""SELECT coalesce(ts.nome, 'Sem tipo') AS tipo, sum(a.minutos) AS minutos
-                             FROM apontamentos a JOIN contratos ct ON ct.id = a.contrato_id
-                             LEFT JOIN tipos_servico ts ON ts.id = a.tipo_servico_id
-                            WHERE ct.cliente_id = %s AND a.status <> 'rejeitado' AND a.data >= %s AND a.data < %s
-                            GROUP BY 1 ORDER BY 2 DESC""", [cid, mes, (mes + dt.timedelta(days=32)).replace(day=1)])
+                             WHERE cliente_id = %s AND mes > %s AND mes <= %s GROUP BY mes ORDER BY mes""",
+                         [cid, (mes - dt.timedelta(days=170)).replace(day=1), mes])
+    # todos os contratos num quadro só: mensal fixo = franquia do mês; com horas liberadas = saldo; demais = horas do mês
+    contratos = db().all("""
+        SELECT ct.id, ct.descricao, ct.tipo::text AS tipo, ct.data_fim AS validade,
+               CASE WHEN ct.tipo = 'mensal_fixo' THEN coalesce(ct.franquia_horas, ct.horas_pacote)
+                    ELSE ct.horas_pacote END AS limite_horas,
+               coalesce(sum(a.minutos) FILTER (WHERE a.status = 'aprovado' AND a.data >= %s AND a.data < %s), 0) AS aprovadas_mes,
+               coalesce(sum(a.minutos) FILTER (WHERE a.status = 'pendente' AND a.data >= %s AND a.data < %s), 0) AS pendentes_mes,
+               coalesce(sum(a.minutos) FILTER (WHERE a.faturavel AND a.status <> 'rejeitado' AND a.data < %s), 0) AS consumo_total,
+               coalesce(sum(a.minutos) FILTER (WHERE a.faturavel AND a.status = 'aprovado' AND a.data >= %s AND a.data < %s), 0) AS fat_aprov_mes
+          FROM contratos ct LEFT JOIN apontamentos a ON a.contrato_id = ct.id
+         WHERE ct.cliente_id = %s
+         GROUP BY ct.id
+        HAVING bool_or(ct.ativo) OR count(a.id) FILTER (WHERE a.data >= %s AND a.data < %s) > 0
+         ORDER BY ct.tipo, ct.descricao""", [mes, prox, mes, prox, prox, mes, prox, cid, mes, prox])
+    for c in contratos:
+        lim = float(c["limite_horas"] or 0) * 60
+        usado = c["fat_aprov_mes"] if c["tipo"] == "mensal_fixo" else c["consumo_total"]
+        c["usado"], c["limite"] = usado, (lim or None)
+        c["pct"] = round(min(usado / lim * 100, 100), 1) if lim else None
+        c["excedente"] = max(usado - lim, 0) if lim and c["tipo"] == "mensal_fixo" else 0
+        c["saldo"] = (lim - usado) if lim and c["tipo"] != "mensal_fixo" else None
+    aprovadas = db().all("""SELECT coalesce(ts.nome, 'Sem tipo') AS tipo, sum(a.minutos) AS minutos
+                              FROM apontamentos a JOIN contratos ct ON ct.id = a.contrato_id
+                              LEFT JOIN tipos_servico ts ON ts.id = a.tipo_servico_id
+                             WHERE ct.cliente_id = %s AND a.status = 'aprovado' AND a.data >= %s AND a.data < %s
+                             GROUP BY 1 ORDER BY 2 DESC""", [cid, mes, prox])
+    pendentes = [{"contrato": c["descricao"], "minutos": c["pendentes_mes"]} for c in contratos if c["pendentes_mes"]]
+    pendentes.sort(key=lambda x: -x["minutos"])
     abertos = db().all("""SELECT * FROM vw_chamados_sla WHERE cliente_id = %s
                            AND status IN ('novo','em_atendimento','aguardando_cliente')
                            ORDER BY criado_em DESC""", [cid])
     return render_template("portal/painel.html", empresa=empresa, horas_mes=horas_mes, historico=historico,
-                           bancos=bancos, franquias=franquias, abertos=abertos, mes=mes, por_tipo=por_tipo)
+                           contratos=contratos, aprovadas=aprovadas, pendentes=pendentes, abertos=abertos,
+                           mes=mes, hoje=hoje, total_aprovadas=sum(a["minutos"] for a in aprovadas),
+                           total_pendentes=sum(p["minutos"] for p in pendentes))
 
 
 @bp.get("/chamados")
@@ -118,6 +141,7 @@ def chamado_responder(numero):
                 anx.salvar(c["id"], iid, anexo, g.usuario["id"])
             if c["status"] == "resolvido" and request.form.get("reabrir") == "1":
                 db().run("UPDATE chamados SET status = 'em_atendimento' WHERE id = %s", [c["id"]])
+            notificar(c["id"], "resposta_cliente", request.form.get("texto"), g.usuario["id"], interacao_id=iid)
             flash("Mensagem enviada.", "ok")
         except ValueError as e:
             flash(str(e), "erro")

@@ -73,7 +73,8 @@ def moeda(v):
 
 
 def parse_duracao(texto: str) -> int | None:
-    """Aceita '1:30', '1h30', '1h', '45m', '45' (minutos) ou '1,5h'. Devolve minutos."""
+    """Aceita '1:30', '1h30', '1h', '1,5h', '1,5', '2' (horas), '130' (1h30), '45m' (minutos). Devolve minutos.
+    Número simples de 1 ou 2 dígitos até 24 = horas; com 3 ou 4 dígitos, os 2 últimos são os minutos (0130 = 1h30)."""
     t = (texto or "").strip().lower().replace(" ", "")
     if not t:
         return None
@@ -83,9 +84,19 @@ def parse_duracao(texto: str) -> int | None:
     m = re.fullmatch(r"(\d+(?:[.,]\d+)?)h", t)
     if m:
         return round(float(m.group(1).replace(",", ".")) * 60)
-    m = re.fullmatch(r"(\d+)m?", t)
+    m = re.fullmatch(r"(\d+)(?:m|min)", t)
     if m:
         return int(m.group(1))
+    m = re.fullmatch(r"(\d+[.,]\d+)", t)
+    if m:
+        return round(float(m.group(1).replace(",", ".")) * 60)
+    m = re.fullmatch(r"\d{1,4}", t)
+    if m:
+        n = int(t)
+        if len(t) <= 2 and n <= 24:
+            return n * 60
+        h, mi = divmod(n, 100)
+        return h * 60 + mi if mi < 60 else None
     return None
 
 

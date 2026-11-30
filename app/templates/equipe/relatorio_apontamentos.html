@@ -2,8 +2,8 @@
 {% block titulo %}Relatório de apontamentos{% endblock %}
 {% block conteudo %}
 <div class="topo"><div><h1>Relatório de apontamentos</h1><div class="muted">Horas lançadas por período, cliente, recurso e tipo de serviço.</div></div>
-<a class="btn sec" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}formato=xlsx">Exportar Excel</a> <a class="btn sec" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}formato=pdf">Exportar PDF</a></div>
-<form class="linha card" method="get">
+<div class="nao-imprimir"><button type="button" class="btn sec" onclick="window.print()">Imprimir</button> <a class="btn sec" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}formato=xlsx">Exportar Excel (.xlsx)</a> <a class="btn sec" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}formato=csv">Exportar CSV</a> <a class="btn sec" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}formato=pdf">Exportar PDF</a></div></div>
+<form class="linha card nao-imprimir" method="get">
   <div><label>De</label><input type="date" name="de" value="{{ f.de }}"></div>
   <div><label>Até</label><input type="date" name="ate" value="{{ f.ate }}"></div>
   <div style="flex:1;min-width:170px"><label>Cliente</label><select name="cliente"><option value="">Todos</option>{% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if f.cliente == c.id|string }}>{{ c.nome }}</option>{% endfor %}</select></div>
@@ -22,9 +22,10 @@
 <div class="grid g3">
 {% for titulo, itens in grupos.items() %}
 <div class="card"><h2>{{ titulo }}</h2>
-{% if itens %}{% set maior = itens|map(attribute='minutos')|max %}
-{% for i in itens %}<div class="linha-tipo"><div class="rot"><span>{{ i.nome }}</span><b>{{ i.minutos|horas }}</b></div>
-<div class="barra"><span style="width:{{ (i.minutos / maior * 100)|round(1) }}%"></span></div></div>{% endfor %}
+{% if itens %}{% set soma = itens|sum(attribute='minutos') %}
+{% for i in itens %}{% set pct = ((i.minutos / soma * 100) if soma else 0)|round(1) %}<div class="linha-tipo"><div class="rot"><span>{{ i.nome }}</span><b>{{ i.minutos|horas }} <span class="muted small">({{ pct }}%)</span></b></div>
+<div class="barra"><span style="width:{{ pct }}%"></span></div></div>{% endfor %}
+<div class="rot total-linha"><span>Total</span><b>{{ soma|horas }}</b></div>
 {% else %}<div class="vazio">Sem lançamentos.</div>{% endif %}</div>
 {% endfor %}
 </div>

@@ -90,6 +90,8 @@ def apontamentos():
     f, linhas, tot, grupos = _dados()
     if request.args.get("formato") == "xlsx":
         return _excel(f, linhas, grupos)
+    if request.args.get("formato") == "csv":
+        return _csv(f, linhas)
     if request.args.get("formato") == "pdf":
         from . import pdf
         dados = {"cards": [("Total", tot["total"], "horas"), ("Faturáveis", tot["faturavel"], "horas"),
@@ -114,6 +116,24 @@ def apontamentos():
     tipos = db().all("SELECT id, nome FROM tipos_servico ORDER BY ordem, nome")
     return render_template("equipe/relatorio_apontamentos.html", f=f, linhas=linhas, tot=tot, grupos=grupos,
                            clientes=clientes, recursos=recursos, tipos=tipos)
+
+
+def _csv(f, linhas):
+    """CSV no padrão do Excel em português: separador ';', vírgula decimal e BOM UTF-8."""
+    import csv
+    import io
+    from flask import Response
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(["Data", "Cliente", "Contrato", "Chamado", "Título", "Tipo de serviço", "Recurso", "Código",
+                "Descrição", "Horas", "Faturável", "Status"])
+    for l in linhas:
+        w.writerow([l["data"].strftime("%d/%m/%Y") if l["data"] else "", l["cliente"] or "", l["contrato"] or "",
+                    l["numero"] or "", l["titulo"] or "", l["tipo"] or "", l["recurso"] or "", l["recurso_codigo"] or "",
+                    (l["descricao"] or "").replace("\r", " ").replace("\n", " "),
+                    f"{l['minutos'] / 60:.2f}".replace(".", ","), "Sim" if l["faturavel"] else "Não", l["status"]])
+    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename=apontamentos_{f['de']}_{f['ate']}.csv"})
 
 
 def _excel(f, linhas, grupos):
@@ -405,12 +425,24 @@ def r_prefaturamento(de, ate, cliente):
         mes = dt.date.fromisoformat((request.args.get("mes") or hoje.strftime("%Y-%m")) + "-01")
     except ValueError:
         mes = hoje.replace(day=1)
-    linhas = [l for l in _cobranca(mes, mes, cliente) if l["mensalidade"] or l["horas_valor"] or l["pendente"]]
+    prox = (mes + dt.timedelta(days=32)).replace(day=1)
+    parcelas = {r["contrato_id"]: r for r in db().all(
+        """SELECT contrato_id, sum(coalesce(valor, 0)) AS valor, count(*) AS qtd,
+                  string_agg(parcela::text, ', ' ORDER BY parcela) AS numeros
+             FROM contrato_vencimentos WHERE vencimento >= %s AND vencimento < %s GROUP BY 1""", [mes, prox])}
+    linhas = []
+    for l in _cobranca(mes, mes, cliente):
+        p = parcelas.get(l["contrato_id"])
+        l["parcelas"] = float(p["valor"]) if p else 0
+        l["parcelas_desc"] = f"{p['qtd']} (nº {p['numeros']})" if p else ""
+        # projetos e bancos de horas entram quando têm horas no mês ou parcela vencendo, mesmo sem valor a cobrar
+        if l["mensalidade"] or l["horas_valor"] or l["pendente"] or l["fat_aprov"] or l["parcelas"]:
+            linhas.append(l)
     rot = {"mensal_fixo": "Mensal fixo", "banco_horas": "Banco de horas", "hora_avulsa": "Hora avulsa",
            "projeto": "Projeto", "proposta_avulsa": "Proposta avulsa"}
     for l in linhas:
         l["tipo"] = rot.get(l["tipo"], l["tipo"])
-        l["total_r"] = round(float(l["mensalidade"]) + float(l["horas_valor"]), 2)
+        l["total_r"] = round(float(l["mensalidade"]) + float(l["horas_valor"]) + l["parcelas"], 2)
     por_cli = {}
     for l in linhas:
         c = por_cli.setdefault(l["cliente"], {"cliente": l["cliente"], "total_r": 0, "pendente": 0})
@@ -427,12 +459,16 @@ def r_prefaturamento(de, ate, cliente):
                          "linhas": sorted(por_cli.values(), key=lambda x: -x["total_r"])},
                         {"titulo": "Detalhe por contrato", "colunas": [
                             ("cliente", "Cliente", "texto"), ("descricao", "Contrato", "texto"), ("tipo", "Tipo", "texto"),
-                            ("mensalidade", "Mensalidade", "moeda"), ("horas_cobradas", "Horas cobradas", "horas"),
+                            ("mensalidade", "Mensalidade", "moeda"), ("fat_aprov", "Horas aprovadas", "horas"),
+                            ("horas_cobradas", "Horas cobradas", "horas"),
                             ("valor_hora", "Valor hora", "moeda"), ("horas_valor", "Valor das horas", "moeda"),
+                            ("parcelas_desc", "Parcelas no mês", "texto"), ("parcelas", "Valor das parcelas", "moeda"),
                             ("total_r", "Total (R$)", "moeda"), ("pendente", "Horas pendentes", "horas")],
                          "linhas": linhas}],
             "nota": "Considera só horas faturáveis APROVADAS. Aprove as pendentes antes de faturar. "
-                    "Banco de horas é pré-pago; projetos e propostas serão faturados por etapa (Fase 2)."}
+                    "Mensal fixo: mensalidade + excedente da franquia; hora avulsa: horas × valor hora; "
+                    "banco de horas e projetos: aparecem com as horas aprovadas do mês e são cobrados pelas "
+                    "parcelas cadastradas no contrato (vencimentos financeiros)."}
 
 
 def r_rentabilidade(de, ate, cliente):

@@ -65,14 +65,38 @@ def _link(numero):
         return ""
 
 
-def notificar(chamado_id: int, evento: str, texto: str | None = None, autor_id: int | None = None):
-    """Enfileira e-mail ao solicitante. evento: aberto | resposta | resolvido."""
+def _anexos_email(interacao_id):
+    """Linhas com nome e link de cada anexo da mensagem (o download pede login no sistema)."""
+    if not interacao_id:
+        return ""
+    lista = db().all("SELECT id, nome_arquivo FROM chamado_anexos WHERE interacao_id = %s ORDER BY id", [interacao_id])
+    linhas = []
+    for a in lista:
+        try:
+            link = url_for("anexos.baixar", anexo_id=a["id"], _external=True)
+        except RuntimeError:
+            link = ""
+        linhas.append(f"- {a['nome_arquivo']}" + (f": {link}" if link else ""))
+    return ("\n\nAnexos:\n" + "\n".join(linhas)) if linhas else ""
+
+
+def notificar(chamado_id: int, evento: str, texto: str | None = None, autor_id: int | None = None,
+              interacao_id: int | None = None):
+    """Enfileira e-mail. evento: aberto | resposta (equipe → cliente) | resposta_cliente (cliente → responsável)
+    | resolvido. O texto da mensagem vai no corpo do e-mail, com os anexos dela."""
     c = db().one("SELECT * FROM vw_chamados_sla WHERE id = %s", [chamado_id])
     if not c:
         return
     from .chamados import lista_copia
-    para = _destinatario(c)
-    if para and autor_id and autor_id == c.get("solicitante_id"):
+    texto = (texto or "").strip()
+    anexos = _anexos_email(interacao_id)
+    if evento == "resposta_cliente":
+        para = db().val("SELECT email FROM usuarios WHERE id = %s AND ativo", [c["responsavel_id"]]) \
+            if c.get("responsavel_id") else None
+    else:
+        para = _destinatario(c)
+    if para and autor_id and autor_id in (c.get("solicitante_id"), c.get("responsavel_id")) and \
+            db().val("SELECT email FROM usuarios WHERE id = %s", [autor_id]) == para:
         para = None  # quem escreveu não recebe a própria mensagem; a cópia continua recebendo
     copia = [e for e in lista_copia(c) if e != (para or "").lower()]
     if not para and copia:
@@ -84,14 +108,22 @@ def notificar(chamado_id: int, evento: str, texto: str | None = None, autor_id: 
     acesso = f"\n\nAcompanhe pelo portal: {link}" if link and c.get("solicitante_id") else ""
     rodape = ("\n\n—\nSuporte Porto Soluções Corporativas\n"
               "Responda este e-mail mantendo o [#número] no assunto para continuar a conversa.")
+    autor = db().val("SELECT nome FROM usuarios WHERE id = %s", [autor_id]) if autor_id else None
     if evento == "aberto":
+        desc = (c.get("descricao") or "").strip()
         corpo = (f"Olá,\n\nRecebemos seu chamado #{c['numero']}: {c['titulo']}.\n"
-                 f"Prioridade: {c['prioridade']}. Previsão de solução: {data_hora(c['prazo_solucao'])}.{acesso}")
+                 f"Prioridade: {c['prioridade']}. Previsão de solução: {data_hora(c['prazo_solucao'])}."
+                 + (f"\n\nDescrição:\n{desc}" if desc else "") + f"{anexos}{acesso}")
     elif evento == "resposta":
-        corpo = f"Nova mensagem da equipe no chamado #{c['numero']}:\n\n{texto or ''}{acesso}"
+        corpo = (f"Nova mensagem{' de ' + autor if autor else ' da equipe'} no chamado #{c['numero']}:\n\n"
+                 f"{texto}{anexos}{acesso}")
+    elif evento == "resposta_cliente":
+        corpo = (f"Nova mensagem{' de ' + autor if autor else ' do cliente'} no chamado #{c['numero']} "
+                 f"({c.get('cliente_nome') or ''}):\n\n{texto}{anexos}")
     elif evento == "resolvido":
-        corpo = (f"O chamado #{c['numero']} foi marcado como resolvido.\n\n"
-                 f"Se o problema continuar, responda este e-mail que reabrimos.{acesso}")
+        corpo = (f"O chamado #{c['numero']} foi marcado como resolvido."
+                 + (f"\n\nMensagem da equipe:\n{texto}" if texto else "") + anexos +
+                 f"\n\nSe o problema continuar, responda este e-mail que reabrimos.{acesso}")
     else:
         return
     db().run("""INSERT INTO emails_saida (chamado_id, para, cc, assunto, corpo, evento)

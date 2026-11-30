@@ -217,3 +217,13 @@ textarea.sql{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fo
 .cron-card .cronometro{font-size:24px;padding:8px 12px}.cron-alerta{margin-top:10px}
 /* ícones do menu */
 .side nav details.pasta>summary svg{width:16px;height:16px;flex:none;stroke:var(--turquesa-claro);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.tempo .anexo-msg{margin-top:6px;padding-top:6px;border-top:1px dashed var(--linha,#ddd);font-size:13px}
+.total-linha{display:flex;justify-content:space-between;border-top:1px solid var(--borda,#e3e8ef);margin-top:8px;padding-top:8px}
+@media print{
+  .side,.menu-btn,.topbar,.nao-imprimir,.flash,.mensagens,nav{display:none!important}
+  body,main,.conteudo,.principal{margin:0!important;padding:0!important;background:#fff!important;display:block!important}
+  .app,.layout{display:block!important}
+  .card{box-shadow:none!important;border:1px solid #ccc;break-inside:avoid}
+  a[href]{color:inherit;text-decoration:none}
+}

@@ -12,7 +12,7 @@
   <div><label>Cliente</label><select name="cliente"><option value="">Todos</option>{% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if f.cliente == c.id }}>{{ c.nome }}</option>{% endfor %}</select></div>
   <div style="width:170px"><label>Ticket (nº ou título)</label><input type="search" name="chamado" value="{{ f.chamado }}" placeholder="1002 ou backup"></div>
   <div><label>Tipo de serviço</label><select name="tipo"><option value="">Todos</option>{% for t in tipos %}<option value="{{ t.id }}" {{ 'selected' if f.tipo == t.id }}>{{ t.nome }}</option>{% endfor %}</select></div>
-  <div style="width:100px"><label>Duração</label><input type="text" name="duracao" value="{{ f.duracao }}" placeholder="1:30"></div>
+  <div style="width:100px"><label>Duração</label><input type="text" name="duracao" inputmode="numeric" title="Horas: 1:30, 1,5 ou 130 = 1h30; 2 = 2 horas; 45m = 45 minutos" value="{{ f.duracao }}" placeholder="h:mm"></div>
   <div style="flex:1;min-width:180px"><label>O que foi feito</label><input type="search" name="descricao" value="{{ f.descricao }}" placeholder="parte da descrição"></div>
   <div><label>Status</label><select name="status"><option value="">Todos</option>{% for s in ['pendente','aprovado','rejeitado'] %}<option value="{{ s }}" {{ 'selected' if f.status == s }}>{{ s|rotulo('apontamento') }}</option>{% endfor %}</select></div>
   <button class="btn sec">Filtrar</button> {% if filtrado %}<a class="btn sec" href="{{ url_for('equipe.horas') }}">Limpar</a>{% endif %}
@@ -24,7 +24,7 @@
   <div style="flex:1;min-width:200px"><label for="contrato_id">Contrato</label><select id="contrato_id" name="contrato_id" required><option value="">Escolha o cliente…</option>{% for ct in contratos %}<option value="{{ ct.id }}" data-cliente="{{ ct.cliente_id }}">{{ ct.descricao }} ({{ ct.tipo|rotulo('tipo_contrato') }})</option>{% endfor %}</select></div>
   <div style="width:170px"><label>Tipo de serviço</label><select name="tipo_servico_id" required>{% for t in tipos %}<option value="{{ t.id }}">{{ t.nome }}</option>{% endfor %}</select></div>
   <div><label>Data</label><input type="date" name="data" value="{{ hoje.isoformat() }}" max="{{ hoje.isoformat() }}" required></div>
-  <div style="width:100px"><label>Duração</label><input type="text" name="duracao" placeholder="1:30" required></div>
+  <div style="width:100px"><label>Duração</label><input type="text" name="duracao" inputmode="numeric" title="Horas: 1:30, 1,5 ou 130 = 1h30; 2 = 2 horas; 45m = 45 minutos" placeholder="h:mm" required></div>
   <div style="flex:2;min-width:220px"><label>O que foi feito</label><input type="text" name="descricao" required></div>
   <label class="check"><input type="checkbox" name="faturavel" value="1" checked> Faturável</label>
   <button class="btn">Lançar</button>

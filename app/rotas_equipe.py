@@ -201,7 +201,7 @@ def chamado_responder(numero):
             db().run("UPDATE chamados SET status = %s WHERE id = %s", [novo_status, c["id"]])
         if not interna:
             notificar(c["id"], "resolvido" if novo_status == "resolvido" else "resposta",
-                      (texto or "").strip(), g.usuario["id"])
+                      (texto or "").strip(), g.usuario["id"], interacao_id=iid)
         if not c["responsavel_id"]:
             db().run("UPDATE chamados SET responsavel_id = %s WHERE id = %s", [g.usuario["id"], c["id"]])
         flash("Resposta registrada.", "ok")
@@ -305,6 +305,11 @@ def chamado_horas(numero):
                  [g.usuario["id"], c["id"], v["data"], v["minutos"], v["faturavel"], v["descricao"], v["tipo"]])
         from .alertas import verificar_alertas_saldo
         verificar_alertas_saldo(c["contrato_id"])
+        novo_status = request.form.get("status_apos")
+        if novo_status in ch.STATUS and novo_status != c["status"] and c["status"] != "fechado":
+            db().run("UPDATE chamados SET status = %s WHERE id = %s", [novo_status, c["id"]])
+            if novo_status == "resolvido":
+                notificar(c["id"], "resolvido", None, g.usuario["id"])
         flash("Horas lançadas.", "ok")
     except ValueError as e:
         flash(str(e), "erro")
@@ -447,7 +452,7 @@ def _voltar(padrao_):
 
 
 CAMPOS_CONTRATO = ["tipo", "descricao", "valor_mensal", "franquia_horas", "valor_hora", "horas_pacote",
-                   "valor_total", "data_inicio", "data_fim", "dia_vencimento", "indice_reajuste", "mes_reajuste",
+                   "valor_total", "data_inicio", "data_fim", "vigencia_meses", "indice_reajuste", "mes_reajuste",
                    "sla_politica_id", "observacoes", "tipo_servico_id"]
 
 
@@ -483,7 +488,56 @@ def _itens_form(form):
             for i, t in enumerate(tipos) if t]
 
 
-def salvar_itens(contrato_id, itens):
+def validade_por_vigencia(inicio, meses):
+    """Início + N meses − 1 dia (ex.: 01/01 + 12 meses = 31/12). Ajusta o fim de mês (31/01 + 1 = 28/02)."""
+    import calendar
+    m = inicio.month - 1 + meses
+    ano, mes = inicio.year + m // 12, m % 12 + 1
+    dia = min(inicio.day, calendar.monthrange(ano, mes)[1])
+    return dt.date(ano, mes, dia) - dt.timedelta(days=1)
+
+
+def _vencimentos_contrato(form):
+    """Parcelas financeiras vindas do formulário: listas venc_data / venc_valor / venc_desc."""
+    datas, valores, descs = form.getlist("venc_data"), form.getlist("venc_valor"), form.getlist("venc_desc")
+    lista = []
+    for i, d in enumerate(datas):
+        v = parse_decimal(valores[i] if i < len(valores) else None)
+        desc = ((descs[i] if i < len(descs) else "") or "").strip() or None
+        if not d and v is None and not desc:
+            continue
+        try:
+            data = dt.date.fromisoformat(d)
+        except (TypeError, ValueError):
+            raise ValueError(f"Informe a data de vencimento da parcela {len(lista) + 1}.")
+        if v is not None and v < 0:
+            raise ValueError("O valor da parcela não pode ser negativo.")
+        lista.append({"vencimento": data, "valor": v, "descricao": desc})
+    lista.sort(key=lambda x: x["vencimento"])
+    for n, item in enumerate(lista, 1):
+        item["parcela"] = n
+    return lista
+
+
+def _venc_form(form):
+    """Reapresenta as parcelas digitadas quando o formulário volta com erro."""
+    datas, valores, descs = form.getlist("venc_data"), form.getlist("venc_valor"), form.getlist("venc_desc")
+    return [{"parcela": i + 1, "vencimento": d, "valor": valores[i] if i < len(valores) else "",
+             "descricao": descs[i] if i < len(descs) else ""} for i, d in enumerate(datas) if d]
+
+
+def vencimentos_do_contrato(contrato_id):
+    return db().all("SELECT * FROM contrato_vencimentos WHERE contrato_id = %s ORDER BY vencimento, id",
+                    [contrato_id]) if contrato_id else []
+
+
+def salvar_itens(contrato_id, itens, vencimentos=None):
+    if vencimentos is not None:
+        db().run("DELETE FROM contrato_vencimentos WHERE contrato_id = %s", [contrato_id])
+        for v in vencimentos:
+            db().run("""INSERT INTO contrato_vencimentos (contrato_id, parcela, vencimento, valor, descricao)
+                        VALUES (%s,%s,%s,%s,%s)""",
+                     [contrato_id, v["parcela"], v["vencimento"], v["valor"], v["descricao"]])
     db().run("DELETE FROM contrato_itens WHERE contrato_id = %s", [contrato_id])
     for i in itens:
         db().run("""INSERT INTO contrato_itens (contrato_id, tipo_servico_id, horas, valor_hora, descricao, ordem)
@@ -517,17 +571,20 @@ def _dados_contrato(form):
         "horas_pacote": parse_decimal(form.get("horas_pacote")),
         "valor_total": parse_decimal(form.get("valor_total")),
         "data_inicio": inicio, "data_fim": data("data_fim"),
-        "dia_vencimento": _int(form.get("dia_vencimento")),
+        "vigencia_meses": _int(form.get("vigencia_meses")),
         "indice_reajuste": (form.get("indice_reajuste") or "").strip() or None,
         "mes_reajuste": _int(form.get("mes_reajuste")),
         "sla_politica_id": _int(form.get("sla_politica_id")),
         "observacoes": (form.get("observacoes") or "").strip() or None,
         "tipo_servico_id": _int(form.get("tipo_servico_id")),
     }
+    if vals["vigencia_meses"] is not None and not 1 <= vals["vigencia_meses"] <= 120:
+        raise ValueError("A vigência deve ser de 1 a 120 meses.")
+    if vals["vigencia_meses"] and not vals["data_fim"]:
+        vals["data_fim"] = validade_por_vigencia(inicio, vals["vigencia_meses"])
     if vals["data_fim"] and vals["data_fim"] < inicio:
-        raise ValueError("A data de fim não pode ser anterior à data de início.")
-    if vals["dia_vencimento"] is not None and not 1 <= vals["dia_vencimento"] <= 31:
-        raise ValueError("Dia de vencimento deve ser de 1 a 31.")
+        raise ValueError("A validade não pode ser anterior à data de início.")
+    vals["vencimentos"] = _vencimentos_contrato(form)
     if vals["mes_reajuste"] is not None and not 1 <= vals["mes_reajuste"] <= 12:
         raise ValueError("Mês do reajuste deve ser de 1 a 12.")
     for k in ("valor_mensal", "franquia_horas", "valor_hora", "horas_pacote", "valor_total"):
@@ -564,7 +621,7 @@ def contrato_novo(cliente_id):
             novo_id = db().val(f"""INSERT INTO contratos (cliente_id, {', '.join(CAMPOS_CONTRATO)})
                                    VALUES (%s, {', '.join(['%s'] * len(CAMPOS_CONTRATO))}) RETURNING id""",
                                [cliente_id] + [v[k] for k in CAMPOS_CONTRATO])
-            salvar_itens(novo_id, v["itens"])
+            salvar_itens(novo_id, v["itens"], v["vencimentos"])
             flash("Contrato incluído.", "ok")
             return redirect(_voltar(url_for("equipe.cliente", cliente_id=cliente_id)))
         except ValueError as e:
@@ -574,7 +631,7 @@ def contrato_novo(cliente_id):
             flash("Dados do contrato inconsistentes. Confira os valores.", "erro")
     return render_template("equipe/contrato_form.html", cliente=c, ct=request.form, novo=True,
                            politicas=_politicas(), tipos=_tipos_servico(), voltar=_voltar(""),
-                           itens=_itens_form(request.form))
+                           itens=_itens_form(request.form), venc=_venc_form(request.form))
 
 
 @bp.route("/contratos/<int:contrato_id>", methods=["GET", "POST"])
@@ -588,7 +645,7 @@ def contrato(contrato_id):
             sets = ", ".join(f"{k} = %s" for k in CAMPOS_CONTRATO)
             db().run(f"UPDATE contratos SET {sets}, ativo = %s WHERE id = %s",
                      [v[k] for k in CAMPOS_CONTRATO] + [request.form.get("ativo") == "1", contrato_id])
-            salvar_itens(contrato_id, v["itens"])
+            salvar_itens(contrato_id, v["itens"], v["vencimentos"])
             flash("Contrato atualizado.", "ok")
             return redirect(_voltar(url_for("equipe.cliente", cliente_id=c["id"])))
         except ValueError as e:
@@ -597,11 +654,11 @@ def contrato(contrato_id):
             db().rollback()
             flash("Dados do contrato inconsistentes. Confira os valores.", "erro")
         ct = dict(request.form)
-        itens = _itens_form(request.form)
+        itens, venc = _itens_form(request.form), _venc_form(request.form)
     else:
-        itens = itens_do_contrato(contrato_id)
+        itens, venc = itens_do_contrato(contrato_id), vencimentos_do_contrato(contrato_id)
     return render_template("equipe/contrato_form.html", cliente=c, ct=ct, novo=False, contrato_id=contrato_id,
-                           politicas=_politicas(), tipos=_tipos_servico(), voltar=_voltar(""), itens=itens)
+                           politicas=_politicas(), tipos=_tipos_servico(), voltar=_voltar(""), itens=itens, venc=venc)
 
 
 @bp.post("/clientes/<int:cliente_id>/contatos")

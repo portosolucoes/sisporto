@@ -15,7 +15,7 @@
     <div class="muted" style="grid-column:1/-1">{% if a.numero %}Chamado <a href="{{ url_for('equipe.chamado', numero=a.numero) }}">#{{ a.numero }}</a>{% else %}Lançamento em contrato{% endif %} · só lançamentos pendentes podem ser alterados.</div>
   {% endif %}
     <div><label>Data</label><input type="date" name="data" value="{{ a.data.isoformat() if a.data and a.data.isoformat is defined else a.data }}" max="{{ hoje.isoformat() }}" required></div>
-    <div><label>Duração</label><input type="text" name="duracao" value="{{ a.duracao if a.duracao is defined else dur(a.minutos) }}" placeholder="1:30" required></div>
+    <div><label>Duração</label><input type="text" name="duracao" inputmode="numeric" title="Horas: 1:30, 1,5 ou 130 = 1h30; 2 = 2 horas; 45m = 45 minutos" value="{{ a.duracao if a.duracao is defined else dur(a.minutos) }}" placeholder="h:mm" required></div>
     <div><label>Tipo de serviço</label><select name="tipo_servico_id" required>{% for t in tipos %}<option value="{{ t.id }}" {{ 'selected' if a.tipo_servico_id|string == t.id|string }}>{{ t.nome }}</option>{% endfor %}</select></div>
     <div><label class="check" style="margin-top:28px"><input type="checkbox" name="faturavel" value="1" {{ 'checked' if a.faturavel }}> Faturável</label></div>
     {% if admin %}<div style="grid-column:1/-1"><label>Motivo da rejeição</label><input type="text" name="motivo" value="{{ a.motivo_rejeicao or a.motivo or '' }}" placeholder="Obrigatório só se o status for Rejeitado (o recurso recebe por e-mail)"></div>{% endif %}
