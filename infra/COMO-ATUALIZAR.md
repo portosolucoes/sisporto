@@ -29,6 +29,10 @@ O script confere o pacote antes de publicar e para se algum arquivo estiver dife
 ## O que roda sozinho a cada versão
 - Conferência dos arquivos (MANIFESTO.sha256) – evita versão "misturada" como aconteceu na 1.6.0.
 - Verificação de rotas e telas no build da imagem.
-- Testes automáticos (mais de 70) com PostgreSQL 16.
+- Testes automáticos (96 na versão 1.9.1) com PostgreSQL 16.
 - Publicação no Cloud Run e atualização do banco (migrações).
 - Senhas e dados não são alterados.
+
+## O que não publica
+Mudanças só em arquivos `.md` (README, CHANGELOG, este guia) e na pasta `docs/` ficam no repositório sem gerar
+nova publicação nem custo no Google Cloud.
